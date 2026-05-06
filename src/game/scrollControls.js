@@ -2,8 +2,8 @@ export function createScrollControls(bounds) {
   const camera = {
     x: 0,
     z: 0,
-    viewWidth: bounds.width * 0.3,
-    tilt: 34,
+    viewWidth: bounds.width * 0.17,
+    tilt: 14,
   };
 
   const keys = new Set();
