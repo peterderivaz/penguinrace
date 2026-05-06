@@ -63,6 +63,7 @@ function buildMesh(altitudeData, maskData, columns) {
     normals: new Float32Array(normals),
     heightAt: (worldX, worldZ) => heightAt(heights, bounds, worldX, worldZ),
     isOnTrack: (worldX, worldZ) => isOnTrack(maskData, bounds, worldX, worldZ),
+    trackConstraintAt: (worldX, worldZ) => trackConstraintAt(maskData, bounds, worldX, worldZ),
   };
 }
 
@@ -133,8 +134,52 @@ function isOnTrack(maskData, bounds, worldX, worldZ) {
   return !isImpassable(samplePixel(maskData, u, v));
 }
 
+function trackConstraintAt(maskData, bounds, worldX, worldZ) {
+  const u = worldX / bounds.width + 0.5;
+  const v = worldZ / bounds.depth + 0.5;
+  const pixelX = u * (maskData.width - 1);
+  const pixelY = v * (maskData.height - 1);
+  const center = passabilityAtPixel(maskData, pixelX, pixelY);
+  let gradientX = 0;
+  let gradientZ = 0;
+  let totalWeight = 0;
+
+  for (let offsetY = -2; offsetY <= 2; offsetY += 1) {
+    for (let offsetX = -2; offsetX <= 2; offsetX += 1) {
+      const distance = Math.hypot(offsetX, offsetY);
+      const weight = 1 / (1 + distance);
+      const passability = passabilityAtPixel(maskData, pixelX + offsetX, pixelY + offsetY);
+      gradientX += passability * offsetX * weight;
+      gradientZ += passability * offsetY * weight;
+      totalWeight += weight;
+    }
+  }
+
+  gradientX /= totalWeight || 1;
+  gradientZ /= totalWeight || 1;
+
+  const worldGradientX = gradientX / (bounds.width / maskData.width);
+  const worldGradientZ = gradientZ / (bounds.depth / maskData.height);
+  const gradientLength = Math.hypot(worldGradientX, worldGradientZ);
+  const edgeThreshold = 0.72;
+  const offAmount = clamp((edgeThreshold - center) / edgeThreshold, 0, 1);
+
+  return {
+    passability: center,
+    offAmount,
+    normalX: gradientLength > 0.0001 ? worldGradientX / gradientLength : 0,
+    normalZ: gradientLength > 0.0001 ? worldGradientZ / gradientLength : 0,
+    maxSpeedFactor: mix(0.35, 1, smoothstep(0.45, 0.95, center)),
+  };
+}
+
 function mix(a, b, t) {
   return a + (b - a) * t;
+}
+
+function smoothstep(edge0, edge1, value) {
+  const t = clamp((value - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
 }
 
 function clamp(value, min, max) {
@@ -150,6 +195,45 @@ function samplePixel(imageData, u, v) {
     imageData.pixels[offset + 1] / 255,
     imageData.pixels[offset + 2] / 255,
   ];
+}
+
+function samplePixelAt(imageData, x, y) {
+  const clampedX = Math.min(imageData.width - 1, Math.max(0, x));
+  const clampedY = Math.min(imageData.height - 1, Math.max(0, y));
+  const x0 = Math.floor(clampedX);
+  const y0 = Math.floor(clampedY);
+  const x1 = Math.min(imageData.width - 1, x0 + 1);
+  const y1 = Math.min(imageData.height - 1, y0 + 1);
+  const tx = clampedX - x0;
+  const ty = clampedY - y0;
+  const top = mixColor(pixelAt(imageData, x0, y0), pixelAt(imageData, x1, y0), tx);
+  const bottom = mixColor(pixelAt(imageData, x0, y1), pixelAt(imageData, x1, y1), tx);
+  return mixColor(top, bottom, ty);
+}
+
+function pixelAt(imageData, x, y) {
+  const offset = (y * imageData.width + x) * 4;
+  return [
+    imageData.pixels[offset] / 255,
+    imageData.pixels[offset + 1] / 255,
+    imageData.pixels[offset + 2] / 255,
+  ];
+}
+
+function mixColor(a, b, t) {
+  return [
+    mix(a[0], b[0], t),
+    mix(a[1], b[1], t),
+    mix(a[2], b[2], t),
+  ];
+}
+
+function passabilityAtPixel(imageData, x, y) {
+  if (x < 0 || x > imageData.width - 1 || y < 0 || y > imageData.height - 1) return 0;
+
+  const [red, green, blue] = samplePixelAt(imageData, x, y);
+  const nonRed = Math.max(green, blue);
+  return clamp((nonRed * 1.3 - red) * 6 + 0.5, 0, 1);
 }
 
 function luminance([red, green, blue]) {

@@ -31,7 +31,8 @@ export function createPenguinController({ penguin, course, startLocation }) {
   return {
     camera,
     update(deltaSeconds) {
-      updateMovement(state, keys, deltaSeconds);
+      const trackConstraint = course.trackConstraintAt(state.x, state.z);
+      updateMovement(state, keys, deltaSeconds, trackConstraint.maxSpeedFactor);
       movePenguin(state, course, deltaSeconds);
       applyStateToPenguin(penguin, course, state);
       updateCamera(camera, state, deltaSeconds);
@@ -39,10 +40,10 @@ export function createPenguinController({ penguin, course, startLocation }) {
   };
 }
 
-function updateMovement(state, keys, deltaSeconds) {
+function updateMovement(state, keys, deltaSeconds, maxSpeedFactor) {
   const acceleration = 17;
   const drag = 3.0;
-  const maxSpeed = 14;
+  const maxSpeed = 14 * maxSpeedFactor;
   const turnRate = 2.8;
 
   if (keys.has("ArrowUp")) state.speed += acceleration * deltaSeconds;
@@ -57,20 +58,35 @@ function updateMovement(state, keys, deltaSeconds) {
 }
 
 function movePenguin(state, course, deltaSeconds) {
-  const nextX = state.x - Math.cos(state.heading) * state.speed * deltaSeconds;
-  const nextZ = state.z - Math.sin(state.heading) * state.speed * deltaSeconds;
-
-  if (course.isOnTrack(nextX, nextZ)) {
-    state.x = nextX;
-    state.z = nextZ;
-  } else {
-    state.speed *= 0.25;
-    state.hopVelocity = Math.max(state.hopVelocity, 3.2);
+  const substeps = Math.max(1, Math.ceil(Math.abs(state.speed) * deltaSeconds / 0.08));
+  const stepSeconds = deltaSeconds / substeps;
+  for (let step = 0; step < substeps; step += 1) {
+    movePenguinStep(state, course, stepSeconds);
   }
 
   state.hopVelocity -= 13 * deltaSeconds;
   state.hopHeight = Math.max(0, state.hopHeight + state.hopVelocity * deltaSeconds);
   if (state.hopHeight === 0) state.hopVelocity = 0;
+}
+
+function movePenguinStep(state, course, deltaSeconds) {
+  const deltaX = -Math.cos(state.heading) * state.speed * deltaSeconds;
+  const deltaZ = -Math.sin(state.heading) * state.speed * deltaSeconds;
+  state.x += deltaX;
+  state.z += deltaZ;
+  const constraint = course.trackConstraintAt(state.x, state.z);
+
+  if (constraint.offAmount > 0) {
+    const pushStrength = 22;
+    const correction = constraint.offAmount * pushStrength * deltaSeconds;
+    state.x += constraint.normalX * correction;
+    state.z += constraint.normalZ * correction;
+    state.speed = clamp(state.speed, -3, 14 * constraint.maxSpeedFactor);
+
+    const movingOutward = deltaX * constraint.normalX + deltaZ * constraint.normalZ < 0;
+    if (movingOutward) state.speed *= 1 - constraint.offAmount * 0.35;
+    if (constraint.offAmount > 0.65) state.hopVelocity = Math.max(state.hopVelocity, 2.2 * constraint.offAmount);
+  }
 }
 
 function applyStateToPenguin(penguin, course, state) {
