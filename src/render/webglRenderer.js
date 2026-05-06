@@ -20,6 +20,11 @@ export function createRenderer(canvas, mesh, options = {}) {
     color: createBuffer(gl, mesh.colors),
     normal: createBuffer(gl, mesh.normals),
   };
+  const edgeMarkerBuffers = mesh.edgeMarkers?.vertexCount ? {
+    position: createBuffer(gl, mesh.edgeMarkers.positions),
+    color: createBuffer(gl, mesh.edgeMarkers.colors),
+    normal: createBuffer(gl, mesh.edgeMarkers.normals),
+  } : null;
 
   const modelProgram = createProgram(gl, modelVertexShaderSource, modelFragmentShaderSource);
   const modelAttributes = {
@@ -94,6 +99,13 @@ export function createRenderer(canvas, mesh, options = {}) {
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, shadowMap.texture);
       gl.drawArrays(gl.TRIANGLES, 0, mesh.vertexCount);
+
+      if (edgeMarkerBuffers) {
+        bindAttribute(gl, edgeMarkerBuffers.position, terrainAttributes.position, 3);
+        bindAttribute(gl, edgeMarkerBuffers.color, terrainAttributes.color, 3);
+        bindAttribute(gl, edgeMarkerBuffers.normal, terrainAttributes.normal, 3);
+        gl.drawArrays(gl.TRIANGLES, 0, mesh.edgeMarkers.vertexCount);
+      }
 
       gl.useProgram(modelProgram);
       gl.uniform3fv(modelUniforms.lightDirection, lightDirection);

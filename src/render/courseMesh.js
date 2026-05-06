@@ -54,6 +54,8 @@ function buildMesh(altitudeData, maskData, columns) {
       addTriangle(vertices, colors, normals, heights, maskData, bounds, columns, rows, x, y, 0, 0, 1, 1, 0, 1);
     }
   }
+  const heightAtWorld = (worldX, worldZ) => heightAt(heights, bounds, worldX, worldZ);
+  const edgeMarkers = createTrackEdgeMarkers(maskData, bounds, heightAtWorld);
 
   return {
     bounds,
@@ -61,7 +63,8 @@ function buildMesh(altitudeData, maskData, columns) {
     positions: new Float32Array(vertices),
     colors: new Float32Array(colors),
     normals: new Float32Array(normals),
-    heightAt: (worldX, worldZ) => heightAt(heights, bounds, worldX, worldZ),
+    edgeMarkers,
+    heightAt: heightAtWorld,
     isOnTrack: (worldX, worldZ) => isOnTrack(maskData, bounds, worldX, worldZ),
     trackConstraintAt: (worldX, worldZ) => trackConstraintAt(maskData, bounds, worldX, worldZ),
   };
@@ -171,6 +174,180 @@ function trackConstraintAt(maskData, bounds, worldX, worldZ) {
     normalZ: gradientLength > 0.0001 ? worldGradientZ / gradientLength : 0,
     maxSpeedFactor: mix(0.35, 1, smoothstep(0.45, 0.95, center)),
   };
+}
+
+function createTrackEdgeMarkers(maskData, bounds, heightAtWorld) {
+  const positions = [];
+  const colors = [];
+  const normals = [];
+  const contourColumns = 260;
+  const contourRows = Math.round(contourColumns * (bounds.depth / bounds.width));
+  const threshold = 0.72;
+  const minSpacing = 1.2;
+  const markerLength = 0.84;
+  const markerWidth = 0.1;
+  const markerHeight = 0.14;
+  const markerLift = 0.36;
+  const accepted = new Map();
+
+  for (let y = 0; y < contourRows; y += 1) {
+    for (let x = 0; x < contourColumns; x += 1) {
+      const corners = [
+        contourSample(maskData, bounds, contourColumns, contourRows, x, y),
+        contourSample(maskData, bounds, contourColumns, contourRows, x + 1, y),
+        contourSample(maskData, bounds, contourColumns, contourRows, x + 1, y + 1),
+        contourSample(maskData, bounds, contourColumns, contourRows, x, y + 1),
+      ];
+      const segment = contourSegment(corners, threshold);
+      if (!segment) continue;
+
+      const center = {
+        x: (segment[0].x + segment[1].x) * 0.5,
+        z: (segment[0].z + segment[1].z) * 0.5,
+      };
+      if (hasNearbyMarker(accepted, center, minSpacing)) continue;
+
+      const tangentX = segment[1].x - segment[0].x;
+      const tangentZ = segment[1].z - segment[0].z;
+      const tangentLength = Math.hypot(tangentX, tangentZ);
+      if (tangentLength < 0.001) continue;
+
+      addAcceptedMarker(accepted, center, minSpacing);
+      addCuboid(
+        positions,
+        colors,
+        normals,
+        {
+          x: center.x,
+          y: heightAtWorld(center.x, center.z) + markerLift,
+          z: center.z,
+        },
+        {
+          x: tangentX / tangentLength,
+          z: tangentZ / tangentLength,
+        },
+        {
+          length: markerLength,
+          width: markerWidth,
+          height: markerHeight,
+        },
+      );
+    }
+  }
+
+  return {
+    vertexCount: positions.length / 3,
+    positions: new Float32Array(positions),
+    colors: new Float32Array(colors),
+    normals: new Float32Array(normals),
+  };
+}
+
+function hasNearbyMarker(accepted, center, spacing) {
+  const cell = markerCell(center, spacing);
+  for (let z = cell.z - 1; z <= cell.z + 1; z += 1) {
+    for (let x = cell.x - 1; x <= cell.x + 1; x += 1) {
+      const bucket = accepted.get(`${x},${z}`) ?? [];
+      if (bucket.some((point) => Math.hypot(point.x - center.x, point.z - center.z) < spacing)) return true;
+    }
+  }
+  return false;
+}
+
+function addAcceptedMarker(accepted, center, spacing) {
+  const cell = markerCell(center, spacing);
+  const key = `${cell.x},${cell.z}`;
+  const bucket = accepted.get(key) ?? [];
+  bucket.push(center);
+  accepted.set(key, bucket);
+}
+
+function markerCell(point, spacing) {
+  return {
+    x: Math.floor(point.x / spacing),
+    z: Math.floor(point.z / spacing),
+  };
+}
+
+function contourSample(maskData, bounds, columns, rows, x, y) {
+  const u = x / columns;
+  const v = y / rows;
+  return {
+    x: (u - 0.5) * bounds.width,
+    z: (v - 0.5) * bounds.depth,
+    value: passabilityAtPixel(maskData, u * (maskData.width - 1), v * (maskData.height - 1)),
+  };
+}
+
+function contourSegment(corners, threshold) {
+  const crossings = [];
+  addCrossing(crossings, corners[0], corners[1], threshold);
+  addCrossing(crossings, corners[1], corners[2], threshold);
+  addCrossing(crossings, corners[2], corners[3], threshold);
+  addCrossing(crossings, corners[3], corners[0], threshold);
+  if (crossings.length < 2) return null;
+  return [crossings[0], crossings[1]];
+}
+
+function addCrossing(crossings, a, b, threshold) {
+  const aAbove = a.value >= threshold;
+  const bAbove = b.value >= threshold;
+  if (aAbove === bAbove) return;
+
+  const t = (threshold - a.value) / (b.value - a.value);
+  crossings.push({
+    x: mix(a.x, b.x, t),
+    z: mix(a.z, b.z, t),
+  });
+}
+
+function addCuboid(positions, colors, normals, center, tangent, size) {
+  const side = {
+    x: -tangent.z,
+    z: tangent.x,
+  };
+  const halfLength = size.length * 0.5;
+  const halfWidth = size.width * 0.5;
+  const halfHeight = size.height * 0.5;
+  const corners = [
+    cuboidPoint(center, tangent, side, -halfLength, -halfWidth, -halfHeight),
+    cuboidPoint(center, tangent, side, halfLength, -halfWidth, -halfHeight),
+    cuboidPoint(center, tangent, side, halfLength, halfWidth, -halfHeight),
+    cuboidPoint(center, tangent, side, -halfLength, halfWidth, -halfHeight),
+    cuboidPoint(center, tangent, side, -halfLength, -halfWidth, halfHeight),
+    cuboidPoint(center, tangent, side, halfLength, -halfWidth, halfHeight),
+    cuboidPoint(center, tangent, side, halfLength, halfWidth, halfHeight),
+    cuboidPoint(center, tangent, side, -halfLength, halfWidth, halfHeight),
+  ];
+
+  addCuboidFace(positions, colors, normals, corners, [0, 1, 2, 3], [0, -1, 0]);
+  addCuboidFace(positions, colors, normals, corners, [4, 7, 6, 5], [0, 1, 0]);
+  addCuboidFace(positions, colors, normals, corners, [0, 4, 5, 1], [-side.x, 0, -side.z]);
+  addCuboidFace(positions, colors, normals, corners, [1, 5, 6, 2], [tangent.x, 0, tangent.z]);
+  addCuboidFace(positions, colors, normals, corners, [2, 6, 7, 3], [side.x, 0, side.z]);
+  addCuboidFace(positions, colors, normals, corners, [3, 7, 4, 0], [-tangent.x, 0, -tangent.z]);
+}
+
+function cuboidPoint(center, tangent, side, length, width, height) {
+  return {
+    x: center.x + tangent.x * length + side.x * width,
+    y: center.y + height,
+    z: center.z + tangent.z * length + side.z * width,
+  };
+}
+
+function addCuboidFace(positions, colors, normals, corners, indices, normal) {
+  addCuboidTriangle(positions, colors, normals, corners, indices[0], indices[1], indices[2], normal);
+  addCuboidTriangle(positions, colors, normals, corners, indices[0], indices[2], indices[3], normal);
+}
+
+function addCuboidTriangle(positions, colors, normals, corners, a, b, c, normal) {
+  for (const index of [a, b, c]) {
+    const point = corners[index];
+    positions.push(point.x, point.y, point.z);
+    colors.push(1, 0.05, 0.03);
+    normals.push(...normal);
+  }
 }
 
 function mix(a, b, t) {
