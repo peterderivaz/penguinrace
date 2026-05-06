@@ -20,3 +20,9 @@
 - Use WebGL for the rendering
 - Use Javascript for the scripting
 
+# Movement
+
+- Arrow keys up/down to accelerate
+- left/right to steer
+- Penguin should slow down if hits edge of track, and jump slightly into the air, should not move off track
+- Penguin has maximum speed

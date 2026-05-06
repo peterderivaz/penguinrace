@@ -30,14 +30,10 @@ export function createRenderer(canvas, mesh, options = {}) {
   const modelUniforms = {
     matrix: gl.getUniformLocation(modelProgram, "uMatrix"),
     modelMatrix: gl.getUniformLocation(modelProgram, "uModelMatrix"),
-    lightMatrix: gl.getUniformLocation(modelProgram, "uLightMatrix"),
     lightDirection: gl.getUniformLocation(modelProgram, "uLightDirection"),
     texture: gl.getUniformLocation(modelProgram, "uTexture"),
-    shadowMap: gl.getUniformLocation(modelProgram, "uShadowMap"),
-    shadowTexelSize: gl.getUniformLocation(modelProgram, "uShadowTexelSize"),
   };
-  const models = (options.models ?? []).map((modelInstance) => ({
-    ...modelInstance,
+  const models = (options.models ?? []).map((modelInstance) => Object.assign(modelInstance, {
     buffers: {
       position: createBuffer(gl, modelInstance.model.positions),
       texcoord: createBuffer(gl, modelInstance.model.texcoords),
@@ -102,19 +98,14 @@ export function createRenderer(canvas, mesh, options = {}) {
       gl.useProgram(modelProgram);
       gl.uniform3fv(modelUniforms.lightDirection, lightDirection);
       gl.uniform1i(modelUniforms.texture, 0);
-      gl.uniform1i(modelUniforms.shadowMap, 1);
-      gl.uniform2f(modelUniforms.shadowTexelSize, shadowTexelSize, shadowTexelSize);
       for (const model of models) {
         bindAttribute(gl, model.buffers.position, modelAttributes.position, 3);
         bindAttribute(gl, model.buffers.texcoord, modelAttributes.texcoord, 2);
         bindAttribute(gl, model.buffers.normal, modelAttributes.normal, 3);
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, model.texture);
-        gl.activeTexture(gl.TEXTURE1);
-        gl.bindTexture(gl.TEXTURE_2D, shadowMap.texture);
         const modelMatrix = createModelMatrix(model);
         gl.uniformMatrix4fv(modelUniforms.modelMatrix, false, modelMatrix);
-        gl.uniformMatrix4fv(modelUniforms.lightMatrix, false, multiply(lightMatrix, modelMatrix));
         gl.uniformMatrix4fv(modelUniforms.matrix, false, multiply(viewProjectionMatrix, modelMatrix));
         gl.drawArrays(gl.TRIANGLES, 0, model.model.vertexCount);
       }
@@ -377,18 +368,15 @@ const modelVertexShaderSource = `
 
   uniform mat4 uMatrix;
   uniform mat4 uModelMatrix;
-  uniform mat4 uLightMatrix;
   uniform vec3 uLightDirection;
 
   varying vec2 vTexcoord;
-  varying vec4 vShadowPosition;
   varying float vLight;
 
   void main() {
     vec3 worldNormal = normalize((uModelMatrix * vec4(aNormal, 0.0)).xyz);
     vLight = 0.55 + max(dot(worldNormal, normalize(uLightDirection)), 0.0) * 0.55;
     vTexcoord = aTexcoord;
-    vShadowPosition = uLightMatrix * vec4(aPosition, 1.0);
     gl_Position = uMatrix * vec4(aPosition, 1.0);
   }
 `;
@@ -397,43 +385,13 @@ const modelFragmentShaderSource = `
   precision mediump float;
 
   uniform sampler2D uTexture;
-  uniform sampler2D uShadowMap;
-  uniform vec2 uShadowTexelSize;
 
   varying vec2 vTexcoord;
-  varying vec4 vShadowPosition;
   varying float vLight;
-
-  float unpackDepth(vec4 color) {
-    const vec4 bitShift = vec4(1.0 / 16777216.0, 1.0 / 65536.0, 1.0 / 256.0, 1.0);
-    return dot(color, bitShift);
-  }
-
-  float shadowAmount(vec4 shadowPosition) {
-    vec3 projected = shadowPosition.xyz / shadowPosition.w;
-    vec2 uv = projected.xy * 0.5 + 0.5;
-    float currentDepth = projected.z * 0.5 + 0.5;
-
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
-      return 1.0;
-    }
-
-    float shadow = 0.0;
-    float bias = 0.0015;
-    for (int x = -1; x <= 1; x += 1) {
-      for (int y = -1; y <= 1; y += 1) {
-        vec2 offset = vec2(float(x), float(y)) * uShadowTexelSize;
-        float closestDepth = unpackDepth(texture2D(uShadowMap, uv + offset));
-        shadow += currentDepth - bias > closestDepth ? 0.35 : 1.0;
-      }
-    }
-
-    return shadow / 9.0;
-  }
 
   void main() {
     vec4 texel = texture2D(uTexture, vTexcoord);
-    gl_FragColor = vec4(texel.rgb * vLight * shadowAmount(vShadowPosition), texel.a);
+    gl_FragColor = vec4(texel.rgb * vLight, texel.a);
   }
 `;
 

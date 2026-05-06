@@ -1,7 +1,7 @@
 import { createCourseMesh } from "./render/courseMesh.js";
 import { loadGlbModel } from "./render/glbModel.js";
 import { createRenderer } from "./render/webglRenderer.js";
-import { createScrollControls } from "./game/scrollControls.js";
+import { createPenguinController } from "./game/penguinController.js";
 
 const ALTITUDE_URL = "./assets/levels/track2.png";
 const MASK_URL = "./assets/levels/track1.png";
@@ -34,15 +34,20 @@ async function start() {
   const renderer = createRenderer(canvas, mesh, {
     models: [penguin],
   });
-  const controls = createScrollControls(mesh.bounds, {
+  const controller = createPenguinController({
+    penguin,
+    course: mesh,
     startLocation: START_LOCATION,
   });
+  let previousTime = 0;
 
   function frame(time) {
-    controls.update();
+    const deltaSeconds = Math.min(0.05, (time - previousTime) / 1000 || 0);
+    previousTime = time;
+    controller.update(deltaSeconds);
     renderer.render({
       time,
-      camera: controls.camera,
+      camera: controller.camera,
     });
     requestAnimationFrame(frame);
   }

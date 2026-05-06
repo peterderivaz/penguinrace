@@ -62,6 +62,7 @@ function buildMesh(altitudeData, maskData, columns) {
     colors: new Float32Array(colors),
     normals: new Float32Array(normals),
     heightAt: (worldX, worldZ) => heightAt(heights, bounds, worldX, worldZ),
+    isOnTrack: (worldX, worldZ) => isOnTrack(maskData, bounds, worldX, worldZ),
   };
 }
 
@@ -122,6 +123,16 @@ function heightAt(heights, bounds, worldX, worldZ) {
   return mix(top, bottom, ty);
 }
 
+function isOnTrack(maskData, bounds, worldX, worldZ) {
+  if (worldX < -bounds.width * 0.5 || worldX > bounds.width * 0.5 || worldZ < -bounds.depth * 0.5 || worldZ > bounds.depth * 0.5) {
+    return false;
+  }
+
+  const u = worldX / bounds.width + 0.5;
+  const v = worldZ / bounds.depth + 0.5;
+  return !isImpassable(samplePixel(maskData, u, v));
+}
+
 function mix(a, b, t) {
   return a + (b - a) * t;
 }
@@ -146,7 +157,10 @@ function luminance([red, green, blue]) {
 }
 
 function terrainColor([red, green, blue]) {
-  const isImpassable = red > green * 1.3 && red > blue * 1.3;
-  if (isImpassable) return [0.9, 0.96, 1.0];
+  if (isImpassable([red, green, blue])) return [0.9, 0.96, 1.0];
   return [0.1, 0.36, 0.72];
+}
+
+function isImpassable([red, green, blue]) {
+  return red > green * 1.3 && red > blue * 1.3;
 }
