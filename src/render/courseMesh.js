@@ -61,6 +61,7 @@ function buildMesh(altitudeData, maskData, columns) {
     positions: new Float32Array(vertices),
     colors: new Float32Array(colors),
     normals: new Float32Array(normals),
+    heightAt: (worldX, worldZ) => heightAt(heights, bounds, worldX, worldZ),
   };
 }
 
@@ -103,6 +104,30 @@ function normalAt(heights, x, y) {
   const normal = [left - right, 2.8, down - up];
   const length = Math.hypot(...normal) || 1;
   return normal.map((component) => component / length);
+}
+
+function heightAt(heights, bounds, worldX, worldZ) {
+  const columns = heights[0].length - 1;
+  const rows = heights.length - 1;
+  const gridX = clamp((worldX / bounds.width + 0.5) * columns, 0, columns);
+  const gridY = clamp((worldZ / bounds.depth + 0.5) * rows, 0, rows);
+  const x0 = Math.floor(gridX);
+  const y0 = Math.floor(gridY);
+  const x1 = Math.min(columns, x0 + 1);
+  const y1 = Math.min(rows, y0 + 1);
+  const tx = gridX - x0;
+  const ty = gridY - y0;
+  const top = mix(heights[y0][x0], heights[y0][x1], tx);
+  const bottom = mix(heights[y1][x0], heights[y1][x1], tx);
+  return mix(top, bottom, ty);
+}
+
+function mix(a, b, t) {
+  return a + (b - a) * t;
+}
+
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
 }
 
 function samplePixel(imageData, u, v) {

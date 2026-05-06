@@ -1,23 +1,44 @@
-export function createRenderer(canvas, mesh) {
+export function createRenderer(canvas, mesh, options = {}) {
   const gl = canvas.getContext("webgl", { antialias: true });
   if (!gl) throw new Error("WebGL is not supported by this browser.");
 
-  const program = createProgram(gl, vertexShaderSource, fragmentShaderSource);
-  const attributes = {
-    position: gl.getAttribLocation(program, "aPosition"),
-    color: gl.getAttribLocation(program, "aColor"),
-    normal: gl.getAttribLocation(program, "aNormal"),
+  const terrainProgram = createProgram(gl, terrainVertexShaderSource, terrainFragmentShaderSource);
+  const terrainAttributes = {
+    position: gl.getAttribLocation(terrainProgram, "aPosition"),
+    color: gl.getAttribLocation(terrainProgram, "aColor"),
+    normal: gl.getAttribLocation(terrainProgram, "aNormal"),
   };
-  const uniforms = {
-    matrix: gl.getUniformLocation(program, "uMatrix"),
-    lightDirection: gl.getUniformLocation(program, "uLightDirection"),
+  const terrainUniforms = {
+    matrix: gl.getUniformLocation(terrainProgram, "uMatrix"),
+    lightDirection: gl.getUniformLocation(terrainProgram, "uLightDirection"),
   };
-
-  const buffers = {
+  const terrainBuffers = {
     position: createBuffer(gl, mesh.positions),
     color: createBuffer(gl, mesh.colors),
     normal: createBuffer(gl, mesh.normals),
   };
+
+  const modelProgram = createProgram(gl, modelVertexShaderSource, modelFragmentShaderSource);
+  const modelAttributes = {
+    position: gl.getAttribLocation(modelProgram, "aPosition"),
+    texcoord: gl.getAttribLocation(modelProgram, "aTexcoord"),
+    normal: gl.getAttribLocation(modelProgram, "aNormal"),
+  };
+  const modelUniforms = {
+    matrix: gl.getUniformLocation(modelProgram, "uMatrix"),
+    modelMatrix: gl.getUniformLocation(modelProgram, "uModelMatrix"),
+    lightDirection: gl.getUniformLocation(modelProgram, "uLightDirection"),
+    texture: gl.getUniformLocation(modelProgram, "uTexture"),
+  };
+  const models = (options.models ?? []).map((modelInstance) => ({
+    ...modelInstance,
+    buffers: {
+      position: createBuffer(gl, modelInstance.model.positions),
+      texcoord: createBuffer(gl, modelInstance.model.texcoords),
+      normal: createBuffer(gl, modelInstance.model.normals),
+    },
+    texture: createTexture(gl, modelInstance.model.texture),
+  }));
 
   gl.enable(gl.DEPTH_TEST);
   gl.clearColor(0.75, 0.9, 1.0, 1);
@@ -27,17 +48,33 @@ export function createRenderer(canvas, mesh) {
       resizeCanvasToDisplaySize(canvas);
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      gl.useProgram(program);
-
-      bindAttribute(gl, buffers.position, attributes.position, 3);
-      bindAttribute(gl, buffers.color, attributes.color, 3);
-      bindAttribute(gl, buffers.normal, attributes.normal, 3);
 
       const aspect = canvas.width / canvas.height;
-      const matrix = createViewProjectionMatrix(camera, aspect);
-      gl.uniformMatrix4fv(uniforms.matrix, false, matrix);
-      gl.uniform3fv(uniforms.lightDirection, normalize([0.35, 0.7, 0.25]));
+      const viewProjectionMatrix = createViewProjectionMatrix(camera, aspect);
+      const lightDirection = normalize([0.35, 0.7, 0.25]);
+
+      gl.useProgram(terrainProgram);
+      bindAttribute(gl, terrainBuffers.position, terrainAttributes.position, 3);
+      bindAttribute(gl, terrainBuffers.color, terrainAttributes.color, 3);
+      bindAttribute(gl, terrainBuffers.normal, terrainAttributes.normal, 3);
+      gl.uniformMatrix4fv(terrainUniforms.matrix, false, viewProjectionMatrix);
+      gl.uniform3fv(terrainUniforms.lightDirection, lightDirection);
       gl.drawArrays(gl.TRIANGLES, 0, mesh.vertexCount);
+
+      gl.useProgram(modelProgram);
+      gl.uniform3fv(modelUniforms.lightDirection, lightDirection);
+      gl.uniform1i(modelUniforms.texture, 0);
+      for (const model of models) {
+        bindAttribute(gl, model.buffers.position, modelAttributes.position, 3);
+        bindAttribute(gl, model.buffers.texcoord, modelAttributes.texcoord, 2);
+        bindAttribute(gl, model.buffers.normal, modelAttributes.normal, 3);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, model.texture);
+        const modelMatrix = createModelMatrix(model);
+        gl.uniformMatrix4fv(modelUniforms.modelMatrix, false, modelMatrix);
+        gl.uniformMatrix4fv(modelUniforms.matrix, false, multiply(viewProjectionMatrix, modelMatrix));
+        gl.drawArrays(gl.TRIANGLES, 0, model.model.vertexCount);
+      }
     },
   };
 }
@@ -53,6 +90,17 @@ function bindAttribute(gl, buffer, location, size) {
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   gl.enableVertexAttribArray(location);
   gl.vertexAttribPointer(location, size, gl.FLOAT, false, 0, 0);
+}
+
+function createTexture(gl, bitmap) {
+  const texture = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+  return texture;
 }
 
 function resizeCanvasToDisplaySize(canvas) {
@@ -135,6 +183,21 @@ function multiply(a, b) {
   return result;
 }
 
+function createModelMatrix(model) {
+  const scale = model.scale ?? 1;
+  const rotationY = model.rotationY ?? 0;
+  const cos = Math.cos(rotationY);
+  const sin = Math.sin(rotationY);
+  const position = model.position;
+
+  return new Float32Array([
+    cos * scale, 0, -sin * scale, 0,
+    0, scale, 0, 0,
+    sin * scale, 0, cos * scale, 0,
+    position.x, position.y, position.z, 1,
+  ]);
+}
+
 function subtract(a, b) {
   return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 }
@@ -156,7 +219,7 @@ function normalize(vector) {
   return vector.map((component) => component / length);
 }
 
-const vertexShaderSource = `
+const terrainVertexShaderSource = `
   attribute vec3 aPosition;
   attribute vec3 aColor;
   attribute vec3 aNormal;
@@ -173,12 +236,46 @@ const vertexShaderSource = `
   }
 `;
 
-const fragmentShaderSource = `
+const terrainFragmentShaderSource = `
   precision mediump float;
 
   varying vec3 vColor;
 
   void main() {
     gl_FragColor = vec4(vColor, 1.0);
+  }
+`;
+
+const modelVertexShaderSource = `
+  attribute vec3 aPosition;
+  attribute vec2 aTexcoord;
+  attribute vec3 aNormal;
+
+  uniform mat4 uMatrix;
+  uniform mat4 uModelMatrix;
+  uniform vec3 uLightDirection;
+
+  varying vec2 vTexcoord;
+  varying float vLight;
+
+  void main() {
+    vec3 worldNormal = normalize((uModelMatrix * vec4(aNormal, 0.0)).xyz);
+    vLight = 0.55 + max(dot(worldNormal, normalize(uLightDirection)), 0.0) * 0.55;
+    vTexcoord = aTexcoord;
+    gl_Position = uMatrix * vec4(aPosition, 1.0);
+  }
+`;
+
+const modelFragmentShaderSource = `
+  precision mediump float;
+
+  uniform sampler2D uTexture;
+
+  varying vec2 vTexcoord;
+  varying float vLight;
+
+  void main() {
+    vec4 texel = texture2D(uTexture, vTexcoord);
+    gl_FragColor = vec4(texel.rgb * vLight, texel.a);
   }
 `;

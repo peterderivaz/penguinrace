@@ -1,9 +1,11 @@
 import { createCourseMesh } from "./render/courseMesh.js";
+import { loadGlbModel } from "./render/glbModel.js";
 import { createRenderer } from "./render/webglRenderer.js";
 import { createScrollControls } from "./game/scrollControls.js";
 
 const ALTITUDE_URL = "./assets/levels/track2.png";
 const MASK_URL = "./assets/levels/track1.png";
+const PENGUIN_URL = "./assets/models/penguin.glb";
 const START_LOCATION = {
   x: -4.3,
   z: 19.3,
@@ -11,11 +13,26 @@ const START_LOCATION = {
 
 async function start() {
   const canvas = document.querySelector("#race-view");
-  const mesh = await createCourseMesh({
-    altitudeUrl: ALTITUDE_URL,
-    maskUrl: MASK_URL,
+  const [mesh, penguinModel] = await Promise.all([
+    createCourseMesh({
+      altitudeUrl: ALTITUDE_URL,
+      maskUrl: MASK_URL,
+    }),
+    loadGlbModel(PENGUIN_URL),
+  ]);
+  const penguin = {
+    model: penguinModel,
+    position: {
+      x: START_LOCATION.x,
+      y: mesh.heightAt(START_LOCATION.x, START_LOCATION.z) + 0.05,
+      z: START_LOCATION.z,
+    },
+    rotationY: Math.PI * 0.5,
+    scale: 1.6,
+  };
+  const renderer = createRenderer(canvas, mesh, {
+    models: [penguin],
   });
-  const renderer = createRenderer(canvas, mesh);
   const controls = createScrollControls(mesh.bounds, {
     startLocation: START_LOCATION,
   });
