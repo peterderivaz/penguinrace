@@ -408,21 +408,33 @@ function createModelMatrix(model) {
   const scale = model.scale ?? 1;
   const rotationX = model.rotationX ?? 0;
   const rotationY = model.rotationY ?? 0;
+  const rotationZ = model.rotationZ ?? 0;
   const pivot = model.pivot ?? { x: 0, y: 0, z: 0 };
   const cx = Math.cos(rotationX);
   const sx = Math.sin(rotationX);
   const cos = Math.cos(rotationY);
   const sin = Math.sin(rotationY);
+  const cz = Math.cos(rotationZ);
+  const sz = Math.sin(rotationZ);
   const position = model.position;
-  const m00 = cos * scale;
-  const m01 = 0;
-  const m02 = -sin * scale;
-  const m10 = sx * sin * scale;
-  const m11 = cx * scale;
-  const m12 = sx * cos * scale;
-  const m20 = cx * sin * scale;
-  const m21 = -sx * scale;
-  const m22 = cx * cos * scale;
+  const base00 = cos * scale;
+  const base01 = 0;
+  const base02 = -sin * scale;
+  const base10 = sx * sin * scale;
+  const base11 = cx * scale;
+  const base12 = sx * cos * scale;
+  const base20 = cx * sin * scale;
+  const base21 = -sx * scale;
+  const base22 = cx * cos * scale;
+  const m00 = cz * base00 - sz * base20;
+  const m01 = cz * base01 - sz * base21;
+  const m02 = cz * base02 - sz * base22;
+  const m10 = base10;
+  const m11 = base11;
+  const m12 = base12;
+  const m20 = sz * base00 + cz * base20;
+  const m21 = sz * base01 + cz * base21;
+  const m22 = sz * base02 + cz * base22;
 
   return new Float32Array([
     m00, m01, m02, 0,

@@ -300,6 +300,7 @@ function trackConstraintAt(trackDistanceField, bounds, worldX, worldZ) {
 
   return {
     passability: center,
+    edgeDistance: Math.max(0, distance),
     offAmount,
     normalX: gradientLength > 0.0001 ? worldGradientX / gradientLength : 0,
     normalZ: gradientLength > 0.0001 ? worldGradientZ / gradientLength : 0,

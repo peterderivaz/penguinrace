@@ -7,6 +7,7 @@ export function createPenguinController({ penguin, course, startLocation }) {
     speed: 0,
     hopVelocity: 0,
     hopHeight: 0,
+    edgeConstraint: null,
   };
   const camera = {
     x: state.x,
@@ -15,7 +16,7 @@ export function createPenguinController({ penguin, course, startLocation }) {
     viewWidth: course.bounds.width * 0.17,
     zoom: 1,
     minZoom: 1,
-    maxZoom: 1.35,
+    maxZoom: 1.55,
     tilt: 14,
   };
 
@@ -47,6 +48,7 @@ export function createPenguinController({ penguin, course, startLocation }) {
       updateMovement(state, keys, deltaSeconds, trackConstraint.maxSpeedFactor);
       updateCameraTilt(camera, keys, deltaSeconds);
       movePenguin(state, course, deltaSeconds);
+      state.edgeConstraint = course.trackConstraintAt(state.x, state.z);
       applyStateToPenguin(penguin, course, state);
       updateCamera(camera, state, course.bounds, deltaSeconds);
     },
@@ -136,12 +138,28 @@ function applyStateToPenguin(penguin, course, state) {
   const maxSpeedTilt = penguin.maxSpeedTilt ?? 0;
   penguin.rotationX = baseRotationX - maxSpeedTilt * speedRatio;
   penguin.rotationY = -state.heading - Math.PI * 0.5;
+  penguin.rotationZ = edgeAvoidanceRotation(penguin, state);
   const cos = Math.cos(penguin.rotationY);
   const sin = Math.sin(penguin.rotationY);
   const localOffsetX = penguin.xOffset ?? 0;
   const localOffsetZ = penguin.zOffset ?? 0;
   penguin.position.x = state.x + cos * localOffsetX + sin * localOffsetZ;
   penguin.position.z = state.z - sin * localOffsetX + cos * localOffsetZ;
+}
+
+function edgeAvoidanceRotation(penguin, state) {
+  const constraint = state.edgeConstraint;
+  if (!constraint || constraint.normalX === 0 && constraint.normalZ === 0) return 0;
+
+  const activationDistance = Math.max(0.001, penguin.edgeRotateDistance ?? 0);
+  const maxRotation = penguin.maxEdgeRotate ?? 0;
+  const edgeRatio = clamp((activationDistance - constraint.edgeDistance) / activationDistance, 0, 1);
+  if (edgeRatio <= 0) return 0;
+
+  const sideX = Math.cos(-state.heading - Math.PI * 0.5);
+  const sideZ = -Math.sin(-state.heading - Math.PI * 0.5);
+  const sideAmount = clamp(constraint.normalX * sideX + constraint.normalZ * sideZ, -1, 1);
+  return -sideAmount * maxRotation * smoothstep(0, 1, edgeRatio);
 }
 
 function updateCamera(camera, state, bounds, deltaSeconds) {
@@ -181,4 +199,9 @@ function clamp(value, min, max) {
 
 function mix(a, b, t) {
   return a + (b - a) * t;
+}
+
+function smoothstep(edge0, edge1, value) {
+  const t = clamp((value - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
 }

@@ -36,7 +36,10 @@ async function start() {
     rotationX: Math.PI * 0.5,
     baseRotationX: Math.PI * 0.5,
     maxSpeedTilt: degreesToRadians(30),
+    maxEdgeRotate: degreesToRadians(60),
+    edgeRotateDistance: 20,
     rotationY: -Math.PI * 0.5,
+    rotationZ: 0,
     xOffset: 0,
     zOffset: -0.5,
     pivot: {
@@ -161,6 +164,10 @@ function createControlPanel({ camera, penguin }) {
   const cameraMaxZoomValue = document.querySelector("#camera-max-zoom-value");
   const penguinMaxTilt = document.querySelector("#penguin-max-tilt");
   const penguinMaxTiltValue = document.querySelector("#penguin-max-tilt-value");
+  const penguinMaxEdgeRotate = document.querySelector("#penguin-max-edge-rotate");
+  const penguinMaxEdgeRotateValue = document.querySelector("#penguin-max-edge-rotate-value");
+  const penguinEdgeRotateDistance = document.querySelector("#penguin-edge-rotate-distance");
+  const penguinEdgeRotateDistanceValue = document.querySelector("#penguin-edge-rotate-distance-value");
   const penguinXOffset = document.querySelector("#penguin-x-offset");
   const penguinXOffsetValue = document.querySelector("#penguin-x-offset-value");
   const penguinZOffset = document.querySelector("#penguin-z-offset");
@@ -225,6 +232,12 @@ function createControlPanel({ camera, penguin }) {
   });
   bindNumericControl(penguinMaxTilt, penguinMaxTiltValue, radiansToDegrees(penguin.maxSpeedTilt), (value) => {
     penguin.maxSpeedTilt = degreesToRadians(value);
+  });
+  bindNumericControl(penguinMaxEdgeRotate, penguinMaxEdgeRotateValue, radiansToDegrees(penguin.maxEdgeRotate), (value) => {
+    penguin.maxEdgeRotate = degreesToRadians(value);
+  });
+  bindNumericControl(penguinEdgeRotateDistance, penguinEdgeRotateDistanceValue, penguin.edgeRotateDistance, (value) => {
+    penguin.edgeRotateDistance = value;
   });
   bindNumericControl(penguinXOffset, penguinXOffsetValue, penguin.xOffset, (value) => {
     penguin.xOffset = value;
@@ -311,6 +324,8 @@ function createControlPanel({ camera, penguin }) {
       syncControlValue(cameraMinZoom, cameraMinZoomValue, camera.minZoom);
       syncControlValue(cameraMaxZoom, cameraMaxZoomValue, camera.maxZoom);
       syncControlValue(penguinMaxTilt, penguinMaxTiltValue, radiansToDegrees(penguin.maxSpeedTilt));
+      syncControlValue(penguinMaxEdgeRotate, penguinMaxEdgeRotateValue, radiansToDegrees(penguin.maxEdgeRotate));
+      syncControlValue(penguinEdgeRotateDistance, penguinEdgeRotateDistanceValue, penguin.edgeRotateDistance);
       syncControlValue(penguinXOffset, penguinXOffsetValue, penguin.xOffset);
       syncControlValue(penguinZOffset, penguinZOffsetValue, penguin.zOffset);
       syncControlValue(penguinYOffset, penguinYOffsetValue, state.penguinYOffset);
