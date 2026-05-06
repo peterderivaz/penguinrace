@@ -72,6 +72,81 @@
           <input id="water-alpha-value" class="control-field__number" type="number" min="0" max="1" step="0.01" value="0.47">
         </span>
       </label>
+      <label class="control-check" for="trail-circles-enabled">
+        <input id="trail-circles-enabled" type="checkbox" checked>
+        <span>Trail circles</span>
+      </label>
+      <label class="control-check" for="trail-ribbon-enabled">
+        <input id="trail-ribbon-enabled" type="checkbox">
+        <span>Trail ribbon</span>
+      </label>
+      <label class="control-check" for="trail-accumulation-enabled">
+        <input id="trail-accumulation-enabled" type="checkbox">
+        <span>Trail texture</span>
+      </label>
+      <label class="control-field" for="trail-intensity">
+        <span class="control-field__label">Trail intensity</span>
+        <span class="control-field__inputs">
+          <input id="trail-intensity" type="range" min="0" max="2" step="0.01" value="0.75">
+          <input id="trail-intensity-value" class="control-field__number" type="number" min="0" max="2" step="0.01" value="0.75">
+        </span>
+      </label>
+      <label class="control-field" for="penguin-x-offset">
+        <span class="control-field__label">Penguin X offset</span>
+        <span class="control-field__inputs">
+          <input id="penguin-x-offset" type="range" min="-4" max="4" step="0.01" value="0">
+          <input id="penguin-x-offset-value" class="control-field__number" type="number" min="-4" max="4" step="0.01" value="0">
+        </span>
+      </label>
+      <label class="control-field" for="penguin-z-offset">
+        <span class="control-field__label">Penguin Z offset</span>
+        <span class="control-field__inputs">
+          <input id="penguin-z-offset" type="range" min="-4" max="4" step="0.01" value="0">
+          <input id="penguin-z-offset-value" class="control-field__number" type="number" min="-4" max="4" step="0.01" value="0">
+        </span>
+      </label>
+      <label class="control-field" for="trail-lifetime">
+        <span class="control-field__label">Trail lifetime</span>
+        <span class="control-field__inputs">
+          <input id="trail-lifetime" type="range" min="0.3" max="8" step="0.1" value="2.4">
+          <input id="trail-lifetime-value" class="control-field__number" type="number" min="0.3" max="8" step="0.1" value="2.4">
+        </span>
+      </label>
+      <label class="control-field" for="trail-circle-size">
+        <span class="control-field__label">Circle size</span>
+        <span class="control-field__inputs">
+          <input id="trail-circle-size" type="range" min="0.2" max="5" step="0.05" value="1.6">
+          <input id="trail-circle-size-value" class="control-field__number" type="number" min="0.2" max="5" step="0.05" value="1.6">
+        </span>
+      </label>
+      <label class="control-field" for="trail-min-circles">
+        <span class="control-field__label">Min circles/sec</span>
+        <span class="control-field__inputs">
+          <input id="trail-min-circles" type="range" min="0.1" max="30" step="0.1" value="2">
+          <input id="trail-min-circles-value" class="control-field__number" type="number" min="0.1" max="30" step="0.1" value="2">
+        </span>
+      </label>
+      <label class="control-field" for="trail-max-circles">
+        <span class="control-field__label">Max circles/sec</span>
+        <span class="control-field__inputs">
+          <input id="trail-max-circles" type="range" min="0.1" max="30" step="0.1" value="14">
+          <input id="trail-max-circles-value" class="control-field__number" type="number" min="0.1" max="30" step="0.1" value="14">
+        </span>
+      </label>
+      <label class="control-field" for="trail-ribbon-width">
+        <span class="control-field__label">Ribbon width</span>
+        <span class="control-field__inputs">
+          <input id="trail-ribbon-width" type="range" min="0.1" max="4" step="0.05" value="0.75">
+          <input id="trail-ribbon-width-value" class="control-field__number" type="number" min="0.1" max="4" step="0.05" value="0.75">
+        </span>
+      </label>
+      <label class="control-field" for="trail-accumulation-fade">
+        <span class="control-field__label">Texture fade</span>
+        <span class="control-field__inputs">
+          <input id="trail-accumulation-fade" type="range" min="0.75" max="0.995" step="0.001" value="0.94">
+          <input id="trail-accumulation-fade-value" class="control-field__number" type="number" min="0.75" max="0.995" step="0.001" value="0.94">
+        </span>
+      </label>
       <label class="control-check" for="shadow-map-enabled">
         <input id="shadow-map-enabled" type="checkbox" checked>
         <span>Shadow map</span>

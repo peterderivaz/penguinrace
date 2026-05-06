@@ -38,6 +38,7 @@ export function createPenguinController({ penguin, course, startLocation }) {
       return {
         x: state.x,
         z: state.z,
+        heading: state.heading,
         speed: state.speed,
       };
     },
@@ -133,10 +134,14 @@ function applyStateToPenguin(penguin, course, state) {
   const speedRatio = clamp(Math.abs(state.speed) / 20.16, 0, 1);
   const baseRotationX = penguin.baseRotationX ?? penguin.rotationX ?? 0;
   const maxSpeedTilt = penguin.maxSpeedTilt ?? 0;
-  penguin.position.x = state.x;
-  penguin.position.z = state.z;
   penguin.rotationX = baseRotationX - maxSpeedTilt * speedRatio;
   penguin.rotationY = -state.heading - Math.PI * 0.5;
+  const cos = Math.cos(penguin.rotationY);
+  const sin = Math.sin(penguin.rotationY);
+  const localOffsetX = penguin.xOffset ?? 0;
+  const localOffsetZ = penguin.zOffset ?? 0;
+  penguin.position.x = state.x + cos * localOffsetX + sin * localOffsetZ;
+  penguin.position.z = state.z - sin * localOffsetX + cos * localOffsetZ;
 }
 
 function updateCamera(camera, state, bounds, deltaSeconds) {

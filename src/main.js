@@ -1,6 +1,7 @@
 import { createCourseMesh } from "./render/courseMesh.js";
 import { loadGlbModel } from "./render/glbModel.js";
 import { createRenderer } from "./render/webglRenderer.js";
+import { createTrailManager, DEFAULT_TRAIL_SETTINGS } from "./render/waterTrails.js";
 import { createPenguinController } from "./game/penguinController.js";
 
 const ALTITUDE_URL = "./assets/levels/track2.png";
@@ -36,6 +37,8 @@ async function start() {
     baseRotationX: Math.PI * 0.5,
     maxSpeedTilt: degreesToRadians(30),
     rotationY: -Math.PI * 0.5,
+    xOffset: 0,
+    zOffset: 0,
     pivot: {
       x: 0,
       y: 0.55,
@@ -58,6 +61,7 @@ async function start() {
     camera: controller.camera,
     penguin,
   });
+  const trailManager = createTrailManager();
   const drawStats = createDrawStats();
   let previousTime = 0;
   let raceStartTime = 0;
@@ -86,6 +90,14 @@ async function start() {
       lastLapSeconds: lapTimer.lastLapSeconds,
       bestLapSeconds: lapTimer.bestLapSeconds,
     });
+    const trailTime = time * 0.001;
+    trailManager.update({
+      x: telemetry.x,
+      z: telemetry.z,
+      speed: telemetry.speed,
+      heading: telemetry.heading,
+      time: trailTime,
+    }, controls.trailSettings);
     const drawStartTime = performance.now();
     renderer.render({
       time,
@@ -93,6 +105,8 @@ async function start() {
       shadowsEnabled: controls.shadowsEnabled,
       accurateTimingEnabled: controls.accurateTimingEnabled,
       waterAlpha: controls.waterAlpha,
+      trailState: trailManager.getState(trailTime, controls.trailSettings),
+      trailSettings: controls.trailSettings,
     });
     const drawMilliseconds = performance.now() - drawStartTime;
     drawStats.update({
@@ -116,7 +130,7 @@ function modelBottomYAtOrigin(model) {
   const pivot = model.pivot ?? { x: 0, y: 0, z: 0 };
   const m11 = cx * scale;
   const m21 = -sx * scale;
-  const translateY = pivot.y * scale - (m11 * pivot.y + m21 * pivot.z);
+  const translateY = -(m11 * pivot.y + m21 * pivot.z);
   let minY = Infinity;
 
   for (let index = 0; index < model.model.positions.length; index += 3) {
@@ -145,10 +159,31 @@ function createControlPanel({ camera, penguin }) {
   const cameraMaxZoomValue = document.querySelector("#camera-max-zoom-value");
   const penguinMaxTilt = document.querySelector("#penguin-max-tilt");
   const penguinMaxTiltValue = document.querySelector("#penguin-max-tilt-value");
+  const penguinXOffset = document.querySelector("#penguin-x-offset");
+  const penguinXOffsetValue = document.querySelector("#penguin-x-offset-value");
+  const penguinZOffset = document.querySelector("#penguin-z-offset");
+  const penguinZOffsetValue = document.querySelector("#penguin-z-offset-value");
   const penguinYOffset = document.querySelector("#penguin-y-offset");
   const penguinYOffsetValue = document.querySelector("#penguin-y-offset-value");
   const waterAlpha = document.querySelector("#water-alpha");
   const waterAlphaValue = document.querySelector("#water-alpha-value");
+  const trailCirclesEnabled = document.querySelector("#trail-circles-enabled");
+  const trailRibbonEnabled = document.querySelector("#trail-ribbon-enabled");
+  const trailAccumulationEnabled = document.querySelector("#trail-accumulation-enabled");
+  const trailIntensity = document.querySelector("#trail-intensity");
+  const trailIntensityValue = document.querySelector("#trail-intensity-value");
+  const trailLifetime = document.querySelector("#trail-lifetime");
+  const trailLifetimeValue = document.querySelector("#trail-lifetime-value");
+  const trailCircleSize = document.querySelector("#trail-circle-size");
+  const trailCircleSizeValue = document.querySelector("#trail-circle-size-value");
+  const trailMinCircles = document.querySelector("#trail-min-circles");
+  const trailMinCirclesValue = document.querySelector("#trail-min-circles-value");
+  const trailMaxCircles = document.querySelector("#trail-max-circles");
+  const trailMaxCirclesValue = document.querySelector("#trail-max-circles-value");
+  const trailRibbonWidth = document.querySelector("#trail-ribbon-width");
+  const trailRibbonWidthValue = document.querySelector("#trail-ribbon-width-value");
+  const trailAccumulationFade = document.querySelector("#trail-accumulation-fade");
+  const trailAccumulationFadeValue = document.querySelector("#trail-accumulation-fade-value");
   const shadowMapEnabled = document.querySelector("#shadow-map-enabled");
   const accurateTimingEnabled = document.querySelector("#accurate-timing-enabled");
   const fpsDisplay = document.querySelector("#control-fps");
@@ -157,6 +192,19 @@ function createControlPanel({ camera, penguin }) {
   const state = {
     penguinYOffset: Number(penguinYOffset.value),
     waterAlpha: Number(waterAlpha.value),
+    trailSettings: {
+      ...DEFAULT_TRAIL_SETTINGS,
+      circlesEnabled: trailCirclesEnabled.checked,
+      ribbonEnabled: trailRibbonEnabled.checked,
+      accumulationEnabled: trailAccumulationEnabled.checked,
+      intensity: Number(trailIntensity.value),
+      lifetime: Number(trailLifetime.value),
+      circleSize: Number(trailCircleSize.value),
+      minCirclesPerSecond: Number(trailMinCircles.value),
+      maxCirclesPerSecond: Number(trailMaxCircles.value),
+      ribbonWidth: Number(trailRibbonWidth.value),
+      accumulationFade: Number(trailAccumulationFade.value),
+    },
     shadowsEnabled: shadowMapEnabled.checked,
     accurateTimingEnabled: accurateTimingEnabled.checked,
   };
@@ -173,11 +221,47 @@ function createControlPanel({ camera, penguin }) {
   bindNumericControl(penguinMaxTilt, penguinMaxTiltValue, radiansToDegrees(penguin.maxSpeedTilt), (value) => {
     penguin.maxSpeedTilt = degreesToRadians(value);
   });
+  bindNumericControl(penguinXOffset, penguinXOffsetValue, penguin.xOffset, (value) => {
+    penguin.xOffset = value;
+  });
+  bindNumericControl(penguinZOffset, penguinZOffsetValue, penguin.zOffset, (value) => {
+    penguin.zOffset = value;
+  });
   bindNumericControl(penguinYOffset, penguinYOffsetValue, state.penguinYOffset, (value) => {
     state.penguinYOffset = value;
   });
   bindNumericControl(waterAlpha, waterAlphaValue, state.waterAlpha, (value) => {
     state.waterAlpha = value;
+  });
+  bindNumericControl(trailIntensity, trailIntensityValue, state.trailSettings.intensity, (value) => {
+    state.trailSettings.intensity = value;
+  });
+  bindNumericControl(trailLifetime, trailLifetimeValue, state.trailSettings.lifetime, (value) => {
+    state.trailSettings.lifetime = value;
+  });
+  bindNumericControl(trailCircleSize, trailCircleSizeValue, state.trailSettings.circleSize, (value) => {
+    state.trailSettings.circleSize = value;
+  });
+  bindNumericControl(trailMinCircles, trailMinCirclesValue, state.trailSettings.minCirclesPerSecond, (value) => {
+    state.trailSettings.minCirclesPerSecond = value;
+  });
+  bindNumericControl(trailMaxCircles, trailMaxCirclesValue, state.trailSettings.maxCirclesPerSecond, (value) => {
+    state.trailSettings.maxCirclesPerSecond = value;
+  });
+  bindNumericControl(trailRibbonWidth, trailRibbonWidthValue, state.trailSettings.ribbonWidth, (value) => {
+    state.trailSettings.ribbonWidth = value;
+  });
+  bindNumericControl(trailAccumulationFade, trailAccumulationFadeValue, state.trailSettings.accumulationFade, (value) => {
+    state.trailSettings.accumulationFade = value;
+  });
+  trailCirclesEnabled.addEventListener("change", () => {
+    state.trailSettings.circlesEnabled = trailCirclesEnabled.checked;
+  });
+  trailRibbonEnabled.addEventListener("change", () => {
+    state.trailSettings.ribbonEnabled = trailRibbonEnabled.checked;
+  });
+  trailAccumulationEnabled.addEventListener("change", () => {
+    state.trailSettings.accumulationEnabled = trailAccumulationEnabled.checked;
   });
   shadowMapEnabled.addEventListener("change", () => {
     state.shadowsEnabled = shadowMapEnabled.checked;
@@ -199,6 +283,9 @@ function createControlPanel({ camera, penguin }) {
     get waterAlpha() {
       return state.waterAlpha;
     },
+    get trailSettings() {
+      return state.trailSettings;
+    },
     get shadowsEnabled() {
       return state.shadowsEnabled;
     },
@@ -210,8 +297,17 @@ function createControlPanel({ camera, penguin }) {
       syncControlValue(cameraMinZoom, cameraMinZoomValue, camera.minZoom);
       syncControlValue(cameraMaxZoom, cameraMaxZoomValue, camera.maxZoom);
       syncControlValue(penguinMaxTilt, penguinMaxTiltValue, radiansToDegrees(penguin.maxSpeedTilt));
+      syncControlValue(penguinXOffset, penguinXOffsetValue, penguin.xOffset);
+      syncControlValue(penguinZOffset, penguinZOffsetValue, penguin.zOffset);
       syncControlValue(penguinYOffset, penguinYOffsetValue, state.penguinYOffset);
       syncControlValue(waterAlpha, waterAlphaValue, state.waterAlpha);
+      syncControlValue(trailIntensity, trailIntensityValue, state.trailSettings.intensity);
+      syncControlValue(trailLifetime, trailLifetimeValue, state.trailSettings.lifetime);
+      syncControlValue(trailCircleSize, trailCircleSizeValue, state.trailSettings.circleSize);
+      syncControlValue(trailMinCircles, trailMinCirclesValue, state.trailSettings.minCirclesPerSecond);
+      syncControlValue(trailMaxCircles, trailMaxCirclesValue, state.trailSettings.maxCirclesPerSecond);
+      syncControlValue(trailRibbonWidth, trailRibbonWidthValue, state.trailSettings.ribbonWidth);
+      syncControlValue(trailAccumulationFade, trailAccumulationFadeValue, state.trailSettings.accumulationFade);
     },
     updateStats(stats) {
       fpsDisplay.textContent = stats.fps.toFixed(1);

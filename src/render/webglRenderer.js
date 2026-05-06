@@ -1,3 +1,5 @@
+import { createWaterTrailRenderer } from "./waterTrailRenderer.js";
+
 export function createRenderer(canvas, mesh, options = {}) {
   const gl = canvas.getContext("webgl", { antialias: true });
   if (!gl) throw new Error("WebGL is not supported by this browser.");
@@ -42,10 +44,19 @@ export function createRenderer(canvas, mesh, options = {}) {
     matrix: gl.getUniformLocation(waterProgram, "uMatrix"),
     lightDirection: gl.getUniformLocation(waterProgram, "uLightDirection"),
     texture: gl.getUniformLocation(waterProgram, "uTexture"),
+    trailTexture: gl.getUniformLocation(waterProgram, "uTrailTexture"),
     time: gl.getUniformLocation(waterProgram, "uTime"),
     alpha: gl.getUniformLocation(waterProgram, "uAlpha"),
+    bounds: gl.getUniformLocation(waterProgram, "uBounds"),
+    trailIntensity: gl.getUniformLocation(waterProgram, "uTrailIntensity"),
+    accumulationEnabled: gl.getUniformLocation(waterProgram, "uAccumulationEnabled"),
   };
   const waterTexture = createRepeatingTextureFromUrl(gl, options.waterTextureUrl);
+  const emptyTrailTexture = createSolidTexture(gl, [0, 0, 0, 0]);
+  const waterTrailRenderer = createWaterTrailRenderer(gl, {
+    bounds: mesh.bounds,
+    waterLevel: mesh.waterLevel,
+  });
 
   const modelProgram = createProgram(gl, modelVertexShaderSource, modelFragmentShaderSource);
   const modelAttributes = {
@@ -75,21 +86,30 @@ export function createRenderer(canvas, mesh, options = {}) {
     matrix: gl.getUniformLocation(depthProgram, "uMatrix"),
   };
   const shadowMap = createShadowMap(gl, 2048);
+  let previousTrailTime = 0;
 
   gl.enable(gl.DEPTH_TEST);
   gl.clearColor(0.75, 0.9, 1.0, 1);
 
   return {
-    render({ camera, time = 0, shadowsEnabled = true, accurateTimingEnabled = false, waterAlpha = 0.47 }) {
+    render({ camera, time = 0, shadowsEnabled = true, accurateTimingEnabled = false, waterAlpha = 0.47, trailState = null, trailSettings = null }) {
       resizeCanvasToDisplaySize(canvas);
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
+      const trailSeconds = time * 0.001;
+      const trailDeltaSeconds = previousTrailTime > 0 ? trailSeconds - previousTrailTime : 1 / 60;
+      previousTrailTime = trailSeconds;
       const aspect = canvas.width / canvas.height;
       const viewProjectionMatrix = createViewProjectionMatrix(camera, aspect);
       const lightDirection = normalize([0.55, 0.35, 0.3]);
       const lightMatrix = createLightProjectionMatrix(mesh.bounds, lightDirection);
       const shadowTexelSize = 1 / shadowMap.size;
+      const accumulationEnabled = Boolean(trailSettings?.accumulationEnabled && waterTrailRenderer.updateAccumulation({
+        trailState,
+        settings: trailSettings,
+        deltaSeconds: trailDeltaSeconds,
+      }));
 
       if (shadowsEnabled) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, shadowMap.framebuffer);
@@ -139,6 +159,12 @@ export function createRenderer(canvas, mesh, options = {}) {
         gl.drawArrays(gl.TRIANGLES, 0, model.model.vertexCount);
       }
 
+      waterTrailRenderer.renderOverlay({
+        viewProjectionMatrix,
+        trailState,
+        settings: trailSettings ?? { intensity: 0 },
+      });
+
       if (waterMeshBuffers) {
         gl.useProgram(waterProgram);
         bindAttribute(gl, waterMeshBuffers.position, waterAttributes.position, 3);
@@ -147,10 +173,16 @@ export function createRenderer(canvas, mesh, options = {}) {
         gl.uniformMatrix4fv(waterUniforms.matrix, false, viewProjectionMatrix);
         gl.uniform3fv(waterUniforms.lightDirection, lightDirection);
         gl.uniform1i(waterUniforms.texture, 2);
+        gl.uniform1i(waterUniforms.trailTexture, 3);
         gl.uniform1f(waterUniforms.time, time * 0.001);
         gl.uniform1f(waterUniforms.alpha, waterAlpha);
+        gl.uniform2f(waterUniforms.bounds, mesh.bounds.width, mesh.bounds.depth);
+        gl.uniform1f(waterUniforms.trailIntensity, trailSettings?.intensity ?? 0);
+        gl.uniform1i(waterUniforms.accumulationEnabled, accumulationEnabled ? 1 : 0);
         gl.activeTexture(gl.TEXTURE2);
         gl.bindTexture(gl.TEXTURE_2D, waterTexture);
+        gl.activeTexture(gl.TEXTURE3);
+        gl.bindTexture(gl.TEXTURE_2D, waterTrailRenderer.accumulationTexture ?? emptyTrailTexture);
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
         gl.depthMask(false);
@@ -195,6 +227,17 @@ function createTexture(gl, bitmap) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+  return texture;
+}
+
+function createSolidTexture(gl, color) {
+  const texture = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(color));
   return texture;
 }
 
@@ -367,17 +410,14 @@ function createModelMatrix(model) {
   const m20 = cx * sin * scale;
   const m21 = -sx * scale;
   const m22 = cx * cos * scale;
-  const pivotX = pivot.x * scale;
-  const pivotY = pivot.y * scale;
-  const pivotZ = pivot.z * scale;
 
   return new Float32Array([
     m00, m01, m02, 0,
     m10, m11, m12, 0,
     m20, m21, m22, 0,
-    position.x + pivotX - (m00 * pivot.x + m10 * pivot.y + m20 * pivot.z),
-    position.y + pivotY - (m01 * pivot.x + m11 * pivot.y + m21 * pivot.z),
-    position.z + pivotZ - (m02 * pivot.x + m12 * pivot.y + m22 * pivot.z),
+    position.x - (m00 * pivot.x + m10 * pivot.y + m20 * pivot.z),
+    position.y - (m01 * pivot.x + m11 * pivot.y + m21 * pivot.z),
+    position.z - (m02 * pivot.x + m12 * pivot.y + m22 * pivot.z),
     1,
   ]);
 }
@@ -514,10 +554,12 @@ const waterVertexShaderSource = `
 
   varying vec2 vTexcoord;
   varying float vLight;
+  varying vec3 vWorldPosition;
 
   void main() {
     vTexcoord = aTexcoord + vec2(uTime * 0.018, uTime * 0.011);
     vLight = 0.72 + max(dot(normalize(aNormal), normalize(uLightDirection)), 0.0) * 0.18;
+    vWorldPosition = aPosition;
     gl_Position = uMatrix * vec4(aPosition, 1.0);
   }
 `;
@@ -526,14 +568,24 @@ const waterFragmentShaderSource = `
   precision mediump float;
 
   uniform sampler2D uTexture;
+  uniform sampler2D uTrailTexture;
   uniform float uAlpha;
+  uniform vec2 uBounds;
+  uniform float uTrailIntensity;
+  uniform bool uAccumulationEnabled;
 
   varying vec2 vTexcoord;
   varying float vLight;
+  varying vec3 vWorldPosition;
 
   void main() {
     vec4 texel = texture2D(uTexture, vTexcoord);
     vec3 waterColor = mix(vec3(0.02, 0.22, 0.42), texel.rgb, 0.82) * vLight;
+    if (uAccumulationEnabled) {
+      vec2 trailUv = vec2(vWorldPosition.x / uBounds.x + 0.5, vWorldPosition.z / uBounds.y + 0.5);
+      float trail = texture2D(uTrailTexture, trailUv).r;
+      waterColor = mix(waterColor, vec3(0.78, 0.95, 1.0), trail * uTrailIntensity * 0.65);
+    }
     gl_FragColor = vec4(waterColor, uAlpha);
   }
 `;

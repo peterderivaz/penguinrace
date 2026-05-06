@@ -70,7 +70,9 @@ body {
   top: 92px;
   right: 18px;
   width: min(310px, calc(100vw - 36px));
+  max-height: calc(100vh - 128px);
   padding: 16px;
+  overflow: auto;
   border: 2px solid rgba(15, 42, 64, 0.32);
   border-radius: 8px;
   background: rgba(250, 253, 255, 0.92);
