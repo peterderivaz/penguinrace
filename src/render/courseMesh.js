@@ -75,6 +75,7 @@ function buildMesh(altitudeData, maskData, columns) {
     normals: new Float32Array(normals),
     edgeMarkers: trackEdgeGeometry.markers,
     waterMesh: trackEdgeGeometry.waterMesh,
+    waterLevel,
     heightAt: heightAtWorld,
     isOnTrack: (worldX, worldZ) => isOnTrack(maskData, bounds, worldX, worldZ),
     trackConstraintAt: (worldX, worldZ) => trackConstraintAt(trackDistanceField, bounds, worldX, worldZ),
@@ -538,30 +539,27 @@ function createTrackWaterMesh(trackDistanceField, bounds, waterLevel, edgePoints
   ]);
   const triangles = delaunayTriangulate(points).filter((triangle) => isWaterTriangle(trackDistanceField, bounds, points, triangle));
   const positions = [];
-  const colors = [];
+  const texcoords = [];
   const normals = [];
-  const edgeKeys = new Set();
 
   for (const triangle of triangles) {
-    addWaterMeshEdge(positions, colors, normals, edgeKeys, points, waterLevel, triangle[0], triangle[1]);
-    addWaterMeshEdge(positions, colors, normals, edgeKeys, points, waterLevel, triangle[1], triangle[2]);
-    addWaterMeshEdge(positions, colors, normals, edgeKeys, points, waterLevel, triangle[2], triangle[0]);
+    addWaterMeshTriangle(positions, texcoords, normals, points, waterLevel, triangle);
   }
 
   return {
     vertexCount: positions.length / 3,
     positions: new Float32Array(positions),
-    colors: new Float32Array(colors),
+    texcoords: new Float32Array(texcoords),
     normals: new Float32Array(normals),
   };
 }
 
 function createInteriorWaterMeshPoints(trackDistanceField, bounds) {
   const points = [];
-  const spacing = 2.4;
+  const spacing = 1.6;
   for (let z = -bounds.depth * 0.5 + spacing; z < bounds.depth * 0.5; z += spacing) {
     for (let x = -bounds.width * 0.5 + spacing; x < bounds.width * 0.5; x += spacing) {
-      if (distanceFieldAtWorld(trackDistanceField, bounds, x, z) > 1.4) {
+      if (distanceFieldAtWorld(trackDistanceField, bounds, x, z) > 0.7) {
         points.push({ x, z });
       }
     }
@@ -581,15 +579,12 @@ function uniqueWaterMeshPoints(points) {
   return unique;
 }
 
-function addWaterMeshEdge(positions, colors, normals, edgeKeys, points, waterLevel, a, b) {
-  const key = a < b ? `${a}|${b}` : `${b}|${a}`;
-  if (edgeKeys.has(key)) return;
-  edgeKeys.add(key);
-
-  for (const index of [a, b]) {
+function addWaterMeshTriangle(positions, texcoords, normals, points, waterLevel, triangle) {
+  const textureScale = 8;
+  for (const index of triangle) {
     const point = points[index];
     positions.push(point.x, waterLevel + 0.025, point.z);
-    colors.push(0.03, 0.75, 1.0);
+    texcoords.push(point.x / textureScale, point.z / textureScale);
     normals.push(0, 1, 0);
   }
 }
@@ -608,15 +603,15 @@ function isWaterTriangle(trackDistanceField, bounds, points, triangle) {
     Math.hypot(c.x - a.x, c.z - a.z),
   );
 
-  if (longestEdge > 6.5) return false;
-  if (distanceFieldAtWorld(trackDistanceField, bounds, centroid.x, centroid.z) < 0.15) return false;
+  if (longestEdge > 5.2) return false;
+  if (distanceFieldAtWorld(trackDistanceField, bounds, centroid.x, centroid.z) < -0.2) return false;
 
   const edgeSamples = [
     { x: (a.x + b.x) * 0.5, z: (a.z + b.z) * 0.5 },
     { x: (b.x + c.x) * 0.5, z: (b.z + c.z) * 0.5 },
     { x: (c.x + a.x) * 0.5, z: (c.z + a.z) * 0.5 },
   ];
-  return edgeSamples.every((point) => distanceFieldAtWorld(trackDistanceField, bounds, point.x, point.z) > -0.35);
+  return edgeSamples.every((point) => distanceFieldAtWorld(trackDistanceField, bounds, point.x, point.z) > -0.8);
 }
 
 function delaunayTriangulate(inputPoints) {

@@ -27,9 +27,23 @@ export function createRenderer(canvas, mesh, options = {}) {
   } : null;
   const waterMeshBuffers = mesh.waterMesh?.vertexCount ? {
     position: createBuffer(gl, mesh.waterMesh.positions),
-    color: createBuffer(gl, mesh.waterMesh.colors),
+    texcoord: createBuffer(gl, mesh.waterMesh.texcoords),
     normal: createBuffer(gl, mesh.waterMesh.normals),
   } : null;
+
+  const waterProgram = createProgram(gl, waterVertexShaderSource, waterFragmentShaderSource);
+  const waterAttributes = {
+    position: gl.getAttribLocation(waterProgram, "aPosition"),
+    texcoord: gl.getAttribLocation(waterProgram, "aTexcoord"),
+    normal: gl.getAttribLocation(waterProgram, "aNormal"),
+  };
+  const waterUniforms = {
+    matrix: gl.getUniformLocation(waterProgram, "uMatrix"),
+    lightDirection: gl.getUniformLocation(waterProgram, "uLightDirection"),
+    texture: gl.getUniformLocation(waterProgram, "uTexture"),
+    time: gl.getUniformLocation(waterProgram, "uTime"),
+  };
+  const waterTexture = createRepeatingTextureFromUrl(gl, options.waterTextureUrl);
 
   const modelProgram = createProgram(gl, modelVertexShaderSource, modelFragmentShaderSource);
   const modelAttributes = {
@@ -64,7 +78,7 @@ export function createRenderer(canvas, mesh, options = {}) {
   gl.clearColor(0.75, 0.9, 1.0, 1);
 
   return {
-    render({ camera }) {
+    render({ camera, time = 0 }) {
       resizeCanvasToDisplaySize(canvas);
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -105,18 +119,31 @@ export function createRenderer(canvas, mesh, options = {}) {
       gl.bindTexture(gl.TEXTURE_2D, shadowMap.texture);
       gl.drawArrays(gl.TRIANGLES, 0, mesh.vertexCount);
 
+      if (waterMeshBuffers) {
+        gl.useProgram(waterProgram);
+        bindAttribute(gl, waterMeshBuffers.position, waterAttributes.position, 3);
+        bindAttribute(gl, waterMeshBuffers.texcoord, waterAttributes.texcoord, 2);
+        bindAttribute(gl, waterMeshBuffers.normal, waterAttributes.normal, 3);
+        gl.uniformMatrix4fv(waterUniforms.matrix, false, viewProjectionMatrix);
+        gl.uniform3fv(waterUniforms.lightDirection, lightDirection);
+        gl.uniform1i(waterUniforms.texture, 2);
+        gl.uniform1f(waterUniforms.time, time * 0.001);
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, waterTexture);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
+        gl.drawArrays(gl.TRIANGLES, 0, mesh.waterMesh.vertexCount);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+      }
+
+      gl.useProgram(terrainProgram);
       if (edgeMarkerBuffers) {
         bindAttribute(gl, edgeMarkerBuffers.position, terrainAttributes.position, 3);
         bindAttribute(gl, edgeMarkerBuffers.color, terrainAttributes.color, 3);
         bindAttribute(gl, edgeMarkerBuffers.normal, terrainAttributes.normal, 3);
         gl.drawArrays(gl.TRIANGLES, 0, mesh.edgeMarkers.vertexCount);
-      }
-
-      if (waterMeshBuffers) {
-        bindAttribute(gl, waterMeshBuffers.position, terrainAttributes.position, 3);
-        bindAttribute(gl, waterMeshBuffers.color, terrainAttributes.color, 3);
-        bindAttribute(gl, waterMeshBuffers.normal, terrainAttributes.normal, 3);
-        gl.drawArrays(gl.LINES, 0, mesh.waterMesh.vertexCount);
       }
 
       gl.useProgram(modelProgram);
@@ -158,6 +185,32 @@ function createTexture(gl, bitmap) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+  return texture;
+}
+
+function createRepeatingTextureFromUrl(gl, url) {
+  const texture = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([40, 150, 220, 140]));
+
+  if (!url) return texture;
+
+  const image = new Image();
+  image.onload = () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1024;
+    canvas.height = 1024;
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+  };
+  image.src = url;
+
   return texture;
 }
 
@@ -432,6 +485,40 @@ const modelFragmentShaderSource = `
   void main() {
     vec4 texel = texture2D(uTexture, vTexcoord);
     gl_FragColor = vec4(texel.rgb * vLight, texel.a);
+  }
+`;
+
+const waterVertexShaderSource = `
+  attribute vec3 aPosition;
+  attribute vec2 aTexcoord;
+  attribute vec3 aNormal;
+
+  uniform mat4 uMatrix;
+  uniform vec3 uLightDirection;
+  uniform float uTime;
+
+  varying vec2 vTexcoord;
+  varying float vLight;
+
+  void main() {
+    vTexcoord = aTexcoord + vec2(uTime * 0.018, uTime * 0.011);
+    vLight = 0.72 + max(dot(normalize(aNormal), normalize(uLightDirection)), 0.0) * 0.18;
+    gl_Position = uMatrix * vec4(aPosition, 1.0);
+  }
+`;
+
+const waterFragmentShaderSource = `
+  precision mediump float;
+
+  uniform sampler2D uTexture;
+
+  varying vec2 vTexcoord;
+  varying float vLight;
+
+  void main() {
+    vec4 texel = texture2D(uTexture, vTexcoord);
+    vec3 waterColor = mix(vec3(0.02, 0.22, 0.42), texel.rgb, 0.82) * vLight;
+    gl_FragColor = vec4(waterColor, 0.48);
   }
 `;
 

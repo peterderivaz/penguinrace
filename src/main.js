@@ -6,6 +6,7 @@ import { createPenguinController } from "./game/penguinController.js";
 const ALTITUDE_URL = "./assets/levels/track2.png";
 const MASK_URL = "./assets/levels/track1.png";
 const PENGUIN_URL = "./assets/models/penguin.glb";
+const WATER_TEXTURE_URL = "./assets/textures/water.png";
 const START_LOCATION = {
   x: -4.3,
   z: 19.3,
@@ -28,7 +29,7 @@ async function start() {
     model: penguinModel,
     position: {
       x: START_LOCATION.x,
-      y: mesh.heightAt(START_LOCATION.x, START_LOCATION.z) + 0.05,
+      y: 0,
       z: START_LOCATION.z,
     },
     rotationX: Math.PI * 0.5,
@@ -40,8 +41,10 @@ async function start() {
     },
     scale: 1.2,
   };
+  penguin.position.y = mesh.waterLevel - modelBottomYAtOrigin(penguin);
   const renderer = createRenderer(canvas, mesh, {
     models: [penguin],
+    waterTextureUrl: WATER_TEXTURE_URL,
   });
   const controller = createPenguinController({
     penguin,
@@ -84,6 +87,26 @@ async function start() {
 }
 
 start();
+
+function modelBottomYAtOrigin(model) {
+  const scale = model.scale ?? 1;
+  const rotationX = model.rotationX ?? 0;
+  const cx = Math.cos(rotationX);
+  const sx = Math.sin(rotationX);
+  const pivot = model.pivot ?? { x: 0, y: 0, z: 0 };
+  const m11 = cx * scale;
+  const m21 = -sx * scale;
+  const translateY = pivot.y * scale - (m11 * pivot.y + m21 * pivot.z);
+  let minY = Infinity;
+
+  for (let index = 0; index < model.model.positions.length; index += 3) {
+    const y = model.model.positions[index + 1];
+    const z = model.model.positions[index + 2];
+    minY = Math.min(minY, m11 * y + m21 * z + translateY);
+  }
+
+  return minY;
+}
 
 function updateHud({ timeDisplay, speedDisplay, lastLapDisplay, bestLapDisplay, elapsedSeconds, speed, lastLapSeconds, bestLapSeconds }) {
   timeDisplay.textContent = formatRaceTime(elapsedSeconds);
