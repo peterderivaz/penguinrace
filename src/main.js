@@ -110,6 +110,7 @@ async function start() {
       waterAlpha: controls.waterAlpha,
       offTrackHeightBonus: controls.offTrackHeightBonus,
       offTrackMinHeight: controls.offTrackMinHeight,
+      edgeDistanceOverlayEnabled: controls.edgeDistanceOverlayEnabled,
       trailState: trailManager.getState(trailTime, controls.trailSettings),
       trailSettings: controls.trailSettings,
     });
@@ -180,6 +181,7 @@ function createControlPanel({ camera, penguin }) {
   const offTrackHeightBonusValue = document.querySelector("#off-track-height-bonus-value");
   const offTrackMinHeight = document.querySelector("#off-track-min-height");
   const offTrackMinHeightValue = document.querySelector("#off-track-min-height-value");
+  const edgeDistanceOverlay = document.querySelector("#edge-distance-overlay");
   const trailCirclesEnabled = document.querySelector("#trail-circles-enabled");
   const trailRibbonEnabled = document.querySelector("#trail-ribbon-enabled");
   const trailAccumulationEnabled = document.querySelector("#trail-accumulation-enabled");
@@ -205,6 +207,7 @@ function createControlPanel({ camera, penguin }) {
     waterAlpha: Number(waterAlpha.value),
     offTrackHeightBonus: Number(offTrackHeightBonus.value),
     offTrackMinHeight: Number(offTrackMinHeight.value),
+    edgeDistanceOverlayEnabled: edgeDistanceOverlay.getAttribute("aria-pressed") === "true",
     trailSettings: {
       ...DEFAULT_TRAIL_SETTINGS,
       circlesEnabled: trailCirclesEnabled.checked,
@@ -256,6 +259,10 @@ function createControlPanel({ camera, penguin }) {
   });
   bindNumericControl(offTrackMinHeight, offTrackMinHeightValue, state.offTrackMinHeight, (value) => {
     state.offTrackMinHeight = value;
+  });
+  edgeDistanceOverlay.addEventListener("click", () => {
+    state.edgeDistanceOverlayEnabled = !state.edgeDistanceOverlayEnabled;
+    syncToggleButton(edgeDistanceOverlay, state.edgeDistanceOverlayEnabled, "Hide edge distance heatmap", "Show edge distance heatmap");
   });
   bindNumericControl(trailIntensity, trailIntensityValue, state.trailSettings.intensity, (value) => {
     state.trailSettings.intensity = value;
@@ -310,6 +317,9 @@ function createControlPanel({ camera, penguin }) {
     get offTrackMinHeight() {
       return state.offTrackMinHeight;
     },
+    get edgeDistanceOverlayEnabled() {
+      return state.edgeDistanceOverlayEnabled;
+    },
     get trailSettings() {
       return state.trailSettings;
     },
@@ -332,6 +342,7 @@ function createControlPanel({ camera, penguin }) {
       syncControlValue(waterAlpha, waterAlphaValue, state.waterAlpha);
       syncControlValue(offTrackHeightBonus, offTrackHeightBonusValue, state.offTrackHeightBonus);
       syncControlValue(offTrackMinHeight, offTrackMinHeightValue, state.offTrackMinHeight);
+      syncToggleButton(edgeDistanceOverlay, state.edgeDistanceOverlayEnabled, "Hide edge distance heatmap", "Show edge distance heatmap");
       syncControlValue(trailIntensity, trailIntensityValue, state.trailSettings.intensity);
       syncControlValue(trailLifetime, trailLifetimeValue, state.trailSettings.lifetime);
       syncControlValue(trailCircleSize, trailCircleSizeValue, state.trailSettings.circleSize);
@@ -393,6 +404,11 @@ function syncControlValue(rangeInput, numberInput, value) {
   const formatted = value.toFixed(Number(rangeInput.step) < 0.1 ? 2 : 1);
   rangeInput.value = String(value);
   numberInput.value = formatted;
+}
+
+function syncToggleButton(button, enabled, enabledLabel, disabledLabel) {
+  button.setAttribute("aria-pressed", enabled ? "true" : "false");
+  button.textContent = enabled ? enabledLabel : disabledLabel;
 }
 
 function isTypingTarget(target) {

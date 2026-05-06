@@ -141,6 +141,26 @@ body {
   margin: 0;
 }
 
+.control-button {
+  width: 100%;
+  margin-top: 14px;
+  padding: 8px 10px;
+  border: 1px solid rgba(15, 42, 64, 0.35);
+  border-radius: 5px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.control-button[aria-pressed="true"] {
+  border-color: rgba(34, 107, 138, 0.72);
+  background: #dff7ff;
+}
+
 .control-stats {
   display: grid;
   gap: 7px;

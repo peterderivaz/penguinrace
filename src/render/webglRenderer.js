@@ -27,6 +27,18 @@ export function createRenderer(canvas, mesh, options = {}) {
     normal: createBuffer(gl, mesh.normals),
     offTrack: createBuffer(gl, mesh.offTrack),
   };
+  const edgeDistanceOverlayProgram = createProgram(gl, edgeDistanceOverlayVertexShaderSource, edgeDistanceOverlayFragmentShaderSource);
+  const edgeDistanceOverlayAttributes = {
+    position: gl.getAttribLocation(edgeDistanceOverlayProgram, "aPosition"),
+    color: gl.getAttribLocation(edgeDistanceOverlayProgram, "aColor"),
+  };
+  const edgeDistanceOverlayUniforms = {
+    matrix: gl.getUniformLocation(edgeDistanceOverlayProgram, "uMatrix"),
+  };
+  const edgeDistanceOverlayBuffers = mesh.edgeDistanceOverlay?.vertexCount ? {
+    position: createBuffer(gl, mesh.edgeDistanceOverlay.positions),
+    color: createBuffer(gl, mesh.edgeDistanceOverlay.colors),
+  } : null;
   const edgeMarkerBuffers = mesh.edgeMarkers?.vertexCount ? {
     position: createBuffer(gl, mesh.edgeMarkers.positions),
     color: createBuffer(gl, mesh.edgeMarkers.colors),
@@ -96,7 +108,7 @@ export function createRenderer(canvas, mesh, options = {}) {
   gl.clearColor(0.75, 0.9, 1.0, 1);
 
   return {
-    render({ camera, time = 0, shadowsEnabled = true, accurateTimingEnabled = false, waterAlpha = 0.47, offTrackHeightBonus = 0, offTrackMinHeight = -10, trailState = null, trailSettings = null }) {
+    render({ camera, time = 0, shadowsEnabled = true, accurateTimingEnabled = false, waterAlpha = 0.47, offTrackHeightBonus = 0, offTrackMinHeight = -10, edgeDistanceOverlayEnabled = false, trailState = null, trailSettings = null }) {
       resizeCanvasToDisplaySize(canvas);
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -205,6 +217,21 @@ export function createRenderer(canvas, mesh, options = {}) {
         bindAttribute(gl, edgeMarkerBuffers.normal, terrainAttributes.normal, 3);
         bindConstantAttribute(gl, terrainAttributes.offTrack, 0);
         gl.drawArrays(gl.TRIANGLES, 0, mesh.edgeMarkers.vertexCount);
+      }
+
+      if (edgeDistanceOverlayEnabled && edgeDistanceOverlayBuffers) {
+        gl.useProgram(edgeDistanceOverlayProgram);
+        bindAttribute(gl, edgeDistanceOverlayBuffers.position, edgeDistanceOverlayAttributes.position, 3);
+        bindAttribute(gl, edgeDistanceOverlayBuffers.color, edgeDistanceOverlayAttributes.color, 4);
+        gl.uniformMatrix4fv(edgeDistanceOverlayUniforms.matrix, false, viewProjectionMatrix);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
+        gl.disable(gl.DEPTH_TEST);
+        gl.drawArrays(gl.TRIANGLES, 0, mesh.edgeDistanceOverlay.vertexCount);
+        gl.enable(gl.DEPTH_TEST);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
       }
 
       if (accurateTimingEnabled) {
@@ -538,6 +565,30 @@ const terrainFragmentShaderSource = `
 
   void main() {
     gl_FragColor = vec4(vColor * shadowAmount(vShadowPosition), 1.0);
+  }
+`;
+
+const edgeDistanceOverlayVertexShaderSource = `
+  attribute vec3 aPosition;
+  attribute vec4 aColor;
+
+  uniform mat4 uMatrix;
+
+  varying vec4 vColor;
+
+  void main() {
+    vColor = aColor;
+    gl_Position = uMatrix * vec4(aPosition, 1.0);
+  }
+`;
+
+const edgeDistanceOverlayFragmentShaderSource = `
+  precision mediump float;
+
+  varying vec4 vColor;
+
+  void main() {
+    gl_FragColor = vColor;
   }
 `;
 

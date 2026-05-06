@@ -1,5 +1,5 @@
-const TRACK_DISTANCE_GAUSSIAN_5 = [1, 4, 7, 4, 1];
-const TRACK_DISTANCE_GAUSSIAN_TOTAL = 289;
+const TRACK_DISTANCE_GAUSSIAN_7 = [1, 6, 15, 20, 15, 6, 1];
+const TRACK_DISTANCE_GAUSSIAN_TOTAL = 4096;
 const WATER_LEVEL_SAMPLE = {
   x: -4.3,
   z: 19.3,
@@ -67,6 +67,7 @@ function buildMesh(altitudeData, maskData, columns) {
   const heightAtWorld = (worldX, worldZ) => heightAt(heights, bounds, worldX, worldZ);
   const waterLevel = heightAtWorld(WATER_LEVEL_SAMPLE.x, WATER_LEVEL_SAMPLE.z) + WATER_LEVEL_OFFSET;
   const trackEdgeGeometry = createTrackEdgeGeometry(trackDistanceField, bounds, waterLevel);
+  const edgeDistanceOverlay = createEdgeDistanceOverlay(trackDistanceField, bounds, heights);
 
   return {
     bounds,
@@ -75,6 +76,7 @@ function buildMesh(altitudeData, maskData, columns) {
     colors: new Float32Array(colors),
     normals: new Float32Array(normals),
     offTrack: new Float32Array(offTrack),
+    edgeDistanceOverlay,
     edgeMarkers: trackEdgeGeometry.markers,
     waterMesh: trackEdgeGeometry.waterMesh,
     waterLevel,
@@ -82,6 +84,59 @@ function buildMesh(altitudeData, maskData, columns) {
     isOnTrack: (worldX, worldZ) => isOnTrack(maskData, bounds, worldX, worldZ),
     trackConstraintAt: (worldX, worldZ) => trackConstraintAt(trackDistanceField, bounds, worldX, worldZ),
   };
+}
+
+function createEdgeDistanceOverlay(trackDistanceField, bounds, heights) {
+  const positions = [];
+  const colors = [];
+  const columns = 96;
+  const rows = Math.round(columns * (bounds.depth / bounds.width));
+
+  for (let y = 0; y < rows; y += 1) {
+    for (let x = 0; x < columns; x += 1) {
+      addEdgeDistanceOverlayTriangle(positions, colors, trackDistanceField, bounds, heights, columns, rows, x, y, 0, 0, 1, 0, 1, 1);
+      addEdgeDistanceOverlayTriangle(positions, colors, trackDistanceField, bounds, heights, columns, rows, x, y, 0, 0, 1, 1, 0, 1);
+    }
+  }
+
+  return {
+    vertexCount: positions.length / 3,
+    positions: new Float32Array(positions),
+    colors: new Float32Array(colors),
+  };
+}
+
+function addEdgeDistanceOverlayTriangle(positions, colors, trackDistanceField, bounds, heights, columns, rows, cellX, cellY, ax, ay, bx, by, cx, cy) {
+  addEdgeDistanceOverlayVertex(positions, colors, trackDistanceField, bounds, heights, columns, rows, cellX + ax, cellY + ay);
+  addEdgeDistanceOverlayVertex(positions, colors, trackDistanceField, bounds, heights, columns, rows, cellX + bx, cellY + by);
+  addEdgeDistanceOverlayVertex(positions, colors, trackDistanceField, bounds, heights, columns, rows, cellX + cx, cellY + cy);
+}
+
+function addEdgeDistanceOverlayVertex(positions, colors, trackDistanceField, bounds, heights, columns, rows, gridX, gridY) {
+  const u = gridX / columns;
+  const v = gridY / rows;
+  const x = (u - 0.5) * bounds.width;
+  const z = (v - 0.5) * bounds.depth;
+  const y = heightAt(heights, bounds, x, z) + 0.16;
+  const distance = sampleTrackDistance(trackDistanceField, u * (trackDistanceField.width - 1), v * (trackDistanceField.height - 1));
+
+  positions.push(x, y, z);
+  colors.push(...edgeDistanceColor(distance));
+}
+
+function edgeDistanceColor(distance) {
+  if (distance < 0) {
+    const t = clamp(-distance / 12, 0, 1);
+    return [1.0, mix(0.84, 0.08, t), mix(0.16, 0.02, t), 0.62];
+  }
+
+  const t = clamp(distance / 18, 0, 1);
+  return [
+    mix(1.0, 0.05, t),
+    mix(0.98, 0.48, t),
+    mix(0.25, 1.0, t),
+    0.52,
+  ];
 }
 
 function createHeightGrid(imageData, columns, rows) {
@@ -247,11 +302,11 @@ function smoothDistanceField(values, width, height) {
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       let weightedDistance = 0;
-      for (let offsetY = -2; offsetY <= 2; offsetY += 1) {
-        for (let offsetX = -2; offsetX <= 2; offsetX += 1) {
+      for (let offsetY = -3; offsetY <= 3; offsetY += 1) {
+        for (let offsetX = -3; offsetX <= 3; offsetX += 1) {
           const sampleX = clamp(x + offsetX, 0, width - 1);
           const sampleY = clamp(y + offsetY, 0, height - 1);
-          const weight = TRACK_DISTANCE_GAUSSIAN_5[offsetX + 2] * TRACK_DISTANCE_GAUSSIAN_5[offsetY + 2];
+          const weight = TRACK_DISTANCE_GAUSSIAN_7[offsetX + 3] * TRACK_DISTANCE_GAUSSIAN_7[offsetY + 3];
           weightedDistance += values[sampleY * width + sampleX] * weight;
         }
       }
