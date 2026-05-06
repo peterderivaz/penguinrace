@@ -38,7 +38,7 @@ async function start() {
     maxSpeedTilt: degreesToRadians(30),
     rotationY: -Math.PI * 0.5,
     xOffset: 0,
-    zOffset: 0,
+    zOffset: -0.5,
     pivot: {
       x: 0,
       y: 0.55,

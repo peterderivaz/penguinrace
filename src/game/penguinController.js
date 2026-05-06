@@ -156,8 +156,8 @@ function updateCamera(camera, state, bounds, deltaSeconds) {
   camera.zoom += (targetZoom - camera.zoom) * zoomRate;
   camera.viewWidth = camera.baseViewWidth / camera.zoom;
   const halfView = camera.viewWidth * 0.5;
-  const topViewPadding = Math.max(0, halfView - 3);
-  const bottomViewPadding = halfView + 3;
+  const topViewPadding = halfView + 2;
+  const bottomViewPadding = halfView;
   const followRate = 1 - Math.exp(-5 * deltaSeconds);
 
   camera.x += (clamp(targetX, -bounds.width * 0.5 + halfView, bounds.width * 0.5 - halfView) - camera.x) * followRate;
