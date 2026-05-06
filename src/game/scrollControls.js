@@ -1,7 +1,8 @@
-export function createScrollControls(bounds) {
+export function createScrollControls(bounds, options = {}) {
+  const startLocation = options.startLocation ?? { x: 0, z: 0 };
   const camera = {
-    x: 0,
-    z: 0,
+    x: startLocation.x,
+    z: startLocation.z,
     viewWidth: bounds.width * 0.17,
     tilt: 14,
   };
