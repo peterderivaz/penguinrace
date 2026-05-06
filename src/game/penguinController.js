@@ -42,19 +42,16 @@ export function createPenguinController({ penguin, course, startLocation }) {
 
 function updateMovement(state, keys, deltaSeconds, maxSpeedFactor) {
   const acceleration = 17;
-  const drag = 3.0;
   const maxSpeed = 14 * maxSpeedFactor;
   const turnRate = 2.8;
 
   if (keys.has("ArrowUp")) state.speed += acceleration * deltaSeconds;
   if (keys.has("ArrowDown")) state.speed -= acceleration * deltaSeconds;
 
-  state.speed = approach(state.speed, 0, drag * deltaSeconds);
   state.speed = clamp(state.speed, -maxSpeed * 0.45, maxSpeed);
 
   const steering = (keys.has("ArrowRight") ? 1 : 0) - (keys.has("ArrowLeft") ? 1 : 0);
-  const speedFactor = clamp(Math.abs(state.speed) / maxSpeed, 0.25, 1);
-  state.heading += steering * turnRate * speedFactor * deltaSeconds;
+  state.heading += steering * turnRate * deltaSeconds;
 }
 
 function movePenguin(state, course, deltaSeconds) {
@@ -128,12 +125,6 @@ function updateCamera(camera, state, deltaSeconds) {
 
 function isMovementKey(key) {
   return key === "ArrowLeft" || key === "ArrowRight" || key === "ArrowUp" || key === "ArrowDown";
-}
-
-function approach(value, target, amount) {
-  if (value < target) return Math.min(target, value + amount);
-  if (value > target) return Math.max(target, value - amount);
-  return target;
 }
 
 function clamp(value, min, max) {
