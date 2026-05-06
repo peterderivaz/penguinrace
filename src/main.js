@@ -38,6 +38,8 @@ async function start() {
     maxSpeedTilt: degreesToRadians(30),
     maxEdgeRotate: degreesToRadians(60),
     edgeRotateDistance: 20,
+    edgeRollIncreaseSpeed: 14,
+    edgeRollDecreaseSpeed: 3,
     rotationY: -Math.PI * 0.5,
     rotationZ: 0,
     xOffset: 0,
@@ -169,6 +171,10 @@ function createControlPanel({ camera, penguin }) {
   const penguinMaxEdgeRotateValue = document.querySelector("#penguin-max-edge-rotate-value");
   const penguinEdgeRotateDistance = document.querySelector("#penguin-edge-rotate-distance");
   const penguinEdgeRotateDistanceValue = document.querySelector("#penguin-edge-rotate-distance-value");
+  const penguinEdgeRollIncreaseSpeed = document.querySelector("#penguin-edge-roll-increase-speed");
+  const penguinEdgeRollIncreaseSpeedValue = document.querySelector("#penguin-edge-roll-increase-speed-value");
+  const penguinEdgeRollDecreaseSpeed = document.querySelector("#penguin-edge-roll-decrease-speed");
+  const penguinEdgeRollDecreaseSpeedValue = document.querySelector("#penguin-edge-roll-decrease-speed-value");
   const penguinXOffset = document.querySelector("#penguin-x-offset");
   const penguinXOffsetValue = document.querySelector("#penguin-x-offset-value");
   const penguinZOffset = document.querySelector("#penguin-z-offset");
@@ -241,6 +247,12 @@ function createControlPanel({ camera, penguin }) {
   });
   bindNumericControl(penguinEdgeRotateDistance, penguinEdgeRotateDistanceValue, penguin.edgeRotateDistance, (value) => {
     penguin.edgeRotateDistance = value;
+  });
+  bindNumericControl(penguinEdgeRollIncreaseSpeed, penguinEdgeRollIncreaseSpeedValue, penguin.edgeRollIncreaseSpeed, (value) => {
+    penguin.edgeRollIncreaseSpeed = value;
+  });
+  bindNumericControl(penguinEdgeRollDecreaseSpeed, penguinEdgeRollDecreaseSpeedValue, penguin.edgeRollDecreaseSpeed, (value) => {
+    penguin.edgeRollDecreaseSpeed = value;
   });
   bindNumericControl(penguinXOffset, penguinXOffsetValue, penguin.xOffset, (value) => {
     penguin.xOffset = value;
@@ -336,6 +348,8 @@ function createControlPanel({ camera, penguin }) {
       syncControlValue(penguinMaxTilt, penguinMaxTiltValue, radiansToDegrees(penguin.maxSpeedTilt));
       syncControlValue(penguinMaxEdgeRotate, penguinMaxEdgeRotateValue, radiansToDegrees(penguin.maxEdgeRotate));
       syncControlValue(penguinEdgeRotateDistance, penguinEdgeRotateDistanceValue, penguin.edgeRotateDistance);
+      syncControlValue(penguinEdgeRollIncreaseSpeed, penguinEdgeRollIncreaseSpeedValue, penguin.edgeRollIncreaseSpeed);
+      syncControlValue(penguinEdgeRollDecreaseSpeed, penguinEdgeRollDecreaseSpeedValue, penguin.edgeRollDecreaseSpeed);
       syncControlValue(penguinXOffset, penguinXOffsetValue, penguin.xOffset);
       syncControlValue(penguinZOffset, penguinZOffsetValue, penguin.zOffset);
       syncControlValue(penguinYOffset, penguinYOffsetValue, state.penguinYOffset);

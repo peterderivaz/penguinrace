@@ -31,7 +31,7 @@ export function createPenguinController({ penguin, course, startLocation }) {
     keys.delete(event.key);
   });
 
-  applyStateToPenguin(penguin, course, state);
+  applyStateToPenguin(penguin, course, state, 0);
 
   return {
     camera,
@@ -49,7 +49,7 @@ export function createPenguinController({ penguin, course, startLocation }) {
       updateCameraTilt(camera, keys, deltaSeconds);
       movePenguin(state, course, deltaSeconds);
       state.edgeConstraint = course.trackConstraintAt(state.x, state.z);
-      applyStateToPenguin(penguin, course, state);
+      applyStateToPenguin(penguin, course, state, deltaSeconds);
       updateCamera(camera, state, course.bounds, deltaSeconds);
     },
   };
@@ -132,19 +132,29 @@ function shortestAngle(angle) {
   return Math.atan2(Math.sin(angle), Math.cos(angle));
 }
 
-function applyStateToPenguin(penguin, course, state) {
+function applyStateToPenguin(penguin, course, state, deltaSeconds) {
   const speedRatio = clamp(Math.abs(state.speed) / 20.16, 0, 1);
   const baseRotationX = penguin.baseRotationX ?? penguin.rotationX ?? 0;
   const maxSpeedTilt = penguin.maxSpeedTilt ?? 0;
   penguin.rotationX = baseRotationX - maxSpeedTilt * speedRatio;
   penguin.rotationY = -state.heading - Math.PI * 0.5;
-  penguin.rotationZ = edgeAvoidanceRotation(penguin, state);
+  penguin.rotationZ = smoothEdgeRoll(penguin, edgeAvoidanceRotation(penguin, state), deltaSeconds);
   const cos = Math.cos(penguin.rotationY);
   const sin = Math.sin(penguin.rotationY);
   const localOffsetX = penguin.xOffset ?? 0;
   const localOffsetZ = penguin.zOffset ?? 0;
   penguin.position.x = state.x + cos * localOffsetX + sin * localOffsetZ;
   penguin.position.z = state.z - sin * localOffsetX + cos * localOffsetZ;
+}
+
+function smoothEdgeRoll(penguin, targetRoll, deltaSeconds) {
+  const currentRoll = penguin.rotationZ ?? 0;
+  if (deltaSeconds <= 0) return targetRoll;
+
+  const increasingRoll = Math.abs(targetRoll) > Math.abs(currentRoll) || targetRoll * currentRoll < 0;
+  const speed = increasingRoll ? penguin.edgeRollIncreaseSpeed ?? 14 : penguin.edgeRollDecreaseSpeed ?? 3;
+  const blend = 1 - Math.exp(-Math.max(0, speed) * deltaSeconds);
+  return mix(currentRoll, targetRoll, blend);
 }
 
 function edgeAvoidanceRotation(penguin, state) {
