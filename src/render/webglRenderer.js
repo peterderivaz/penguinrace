@@ -584,7 +584,7 @@ const waterFragmentShaderSource = `
     if (uAccumulationEnabled) {
       vec2 trailUv = vec2(vWorldPosition.x / uBounds.x + 0.5, vWorldPosition.z / uBounds.y + 0.5);
       float trail = texture2D(uTrailTexture, trailUv).r;
-      waterColor = mix(waterColor, vec3(0.78, 0.95, 1.0), trail * uTrailIntensity * 0.65);
+      waterColor = mix(waterColor, vec3(0.78, 0.95, 1.0), clamp(trail * uTrailIntensity * 1.2, 0.0, 1.0));
     }
     gl_FragColor = vec4(waterColor, uAlpha);
   }

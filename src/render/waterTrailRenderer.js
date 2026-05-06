@@ -210,7 +210,7 @@ function createAccumulationRenderer(gl, { bounds }) {
         gl.uniform1f(stampUniforms.fade, fade);
         gl.uniform2f(stampUniforms.stampCenter, shouldStamp ? latest.x / bounds.width + 0.5 : -10, shouldStamp ? latest.z / bounds.depth + 0.5 : -10);
         gl.uniform1f(stampUniforms.stampRadius, settings.circleSize / Math.max(bounds.width, bounds.depth) * 1.5);
-        gl.uniform1f(stampUniforms.stampIntensity, settings.intensity * 0.42 * Math.min(1, latest?.speedAmount / 20.16 || 0));
+        gl.uniform1f(stampUniforms.stampIntensity, 0.85 * Math.min(1, latest?.speedAmount / 20.16 || 0));
         gl.drawArrays(gl.TRIANGLES, 0, 6);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.enable(gl.DEPTH_TEST);
