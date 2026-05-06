@@ -42,6 +42,7 @@ async function start() {
     scale: 1.2,
   };
   penguin.position.y = mesh.waterLevel - modelBottomYAtOrigin(penguin);
+  const basePenguinY = penguin.position.y;
   const renderer = createRenderer(canvas, mesh, {
     models: [penguin],
     waterTextureUrl: WATER_TEXTURE_URL,
@@ -51,6 +52,10 @@ async function start() {
     course: mesh,
     startLocation: START_LOCATION,
   });
+  const controls = createControlPanel({
+    camera: controller.camera,
+  });
+  const drawStats = createDrawStats();
   let previousTime = 0;
   let raceStartTime = 0;
   const lapTimer = createLapTimer(START_LOCATION);
@@ -60,6 +65,8 @@ async function start() {
     const deltaSeconds = Math.min(0.05, (time - previousTime) / 1000 || 0);
     previousTime = time;
     controller.update(deltaSeconds);
+    penguin.position.y = basePenguinY + controls.penguinYOffset;
+    controls.sync();
     const telemetry = controller.getTelemetry();
     lapTimer.update({
       elapsedSeconds: (time - raceStartTime) / 1000,
@@ -76,10 +83,20 @@ async function start() {
       lastLapSeconds: lapTimer.lastLapSeconds,
       bestLapSeconds: lapTimer.bestLapSeconds,
     });
+    const drawStartTime = performance.now();
     renderer.render({
       time,
       camera: controller.camera,
+      shadowsEnabled: controls.shadowsEnabled,
+      accurateTimingEnabled: controls.accurateTimingEnabled,
+      waterAlpha: controls.waterAlpha,
     });
+    const drawMilliseconds = performance.now() - drawStartTime;
+    drawStats.update({
+      frameMilliseconds: deltaSeconds * 1000,
+      drawMilliseconds,
+    });
+    controls.updateStats(drawStats);
     requestAnimationFrame(frame);
   }
 
@@ -113,6 +130,134 @@ function updateHud({ timeDisplay, speedDisplay, lastLapDisplay, bestLapDisplay, 
   speedDisplay.textContent = Math.abs(speed).toFixed(1);
   lastLapDisplay.textContent = lastLapSeconds === null ? "--:--.--" : formatRaceTime(lastLapSeconds);
   bestLapDisplay.textContent = bestLapSeconds === null ? "--:--.--" : formatRaceTime(bestLapSeconds);
+}
+
+function createControlPanel({ camera }) {
+  const panel = document.querySelector("#control-panel");
+  const cameraTilt = document.querySelector("#camera-tilt");
+  const cameraTiltValue = document.querySelector("#camera-tilt-value");
+  const penguinYOffset = document.querySelector("#penguin-y-offset");
+  const penguinYOffsetValue = document.querySelector("#penguin-y-offset-value");
+  const waterAlpha = document.querySelector("#water-alpha");
+  const waterAlphaValue = document.querySelector("#water-alpha-value");
+  const shadowMapEnabled = document.querySelector("#shadow-map-enabled");
+  const accurateTimingEnabled = document.querySelector("#accurate-timing-enabled");
+  const fpsDisplay = document.querySelector("#control-fps");
+  const drawLastDisplay = document.querySelector("#control-draw-last");
+  const drawAverageDisplay = document.querySelector("#control-draw-average");
+  const state = {
+    penguinYOffset: Number(penguinYOffset.value),
+    waterAlpha: Number(waterAlpha.value),
+    shadowsEnabled: shadowMapEnabled.checked,
+    accurateTimingEnabled: accurateTimingEnabled.checked,
+  };
+
+  bindNumericControl(cameraTilt, cameraTiltValue, camera.tilt, (value) => {
+    camera.tilt = value;
+  });
+  bindNumericControl(penguinYOffset, penguinYOffsetValue, state.penguinYOffset, (value) => {
+    state.penguinYOffset = value;
+  });
+  bindNumericControl(waterAlpha, waterAlphaValue, state.waterAlpha, (value) => {
+    state.waterAlpha = value;
+  });
+  shadowMapEnabled.addEventListener("change", () => {
+    state.shadowsEnabled = shadowMapEnabled.checked;
+  });
+  accurateTimingEnabled.addEventListener("change", () => {
+    state.accurateTimingEnabled = accurateTimingEnabled.checked;
+  });
+
+  window.addEventListener("keydown", (event) => {
+    if (event.key.toLowerCase() !== "h" || isTypingTarget(event.target)) return;
+    event.preventDefault();
+    panel.hidden = !panel.hidden;
+  });
+
+  return {
+    get penguinYOffset() {
+      return state.penguinYOffset;
+    },
+    get waterAlpha() {
+      return state.waterAlpha;
+    },
+    get shadowsEnabled() {
+      return state.shadowsEnabled;
+    },
+    get accurateTimingEnabled() {
+      return state.accurateTimingEnabled;
+    },
+    sync() {
+      syncControlValue(cameraTilt, cameraTiltValue, camera.tilt);
+      syncControlValue(penguinYOffset, penguinYOffsetValue, state.penguinYOffset);
+      syncControlValue(waterAlpha, waterAlphaValue, state.waterAlpha);
+    },
+    updateStats(stats) {
+      fpsDisplay.textContent = stats.fps.toFixed(1);
+      drawLastDisplay.textContent = `${stats.lastDrawMilliseconds.toFixed(2)} ms`;
+      drawAverageDisplay.textContent = `${stats.averageDrawMilliseconds.toFixed(2)} ms`;
+    },
+  };
+}
+
+function createDrawStats() {
+  const smoothing = 0.08;
+  const state = {
+    fps: 0,
+    lastDrawMilliseconds: 0,
+    averageDrawMilliseconds: 0,
+  };
+
+  return {
+    get fps() {
+      return state.fps;
+    },
+    get lastDrawMilliseconds() {
+      return state.lastDrawMilliseconds;
+    },
+    get averageDrawMilliseconds() {
+      return state.averageDrawMilliseconds;
+    },
+    update({ frameMilliseconds, drawMilliseconds }) {
+      const frameFps = frameMilliseconds > 0 ? 1000 / frameMilliseconds : 0;
+      state.fps = state.fps === 0 ? frameFps : mix(state.fps, frameFps, smoothing);
+      state.lastDrawMilliseconds = drawMilliseconds;
+      state.averageDrawMilliseconds = state.averageDrawMilliseconds === 0 ? drawMilliseconds : mix(state.averageDrawMilliseconds, drawMilliseconds, smoothing);
+    },
+  };
+}
+
+function bindNumericControl(rangeInput, numberInput, initialValue, onChange) {
+  syncControlValue(rangeInput, numberInput, initialValue);
+
+  const handleInput = (event) => {
+    const value = Number(event.target.value);
+    if (!Number.isFinite(value)) return;
+    const clampedValue = clamp(value, Number(rangeInput.min), Number(rangeInput.max));
+    onChange(clampedValue);
+    syncControlValue(rangeInput, numberInput, clampedValue);
+  };
+
+  rangeInput.addEventListener("input", handleInput);
+  numberInput.addEventListener("input", handleInput);
+}
+
+function syncControlValue(rangeInput, numberInput, value) {
+  const formatted = value.toFixed(Number(rangeInput.step) < 0.1 ? 2 : 1);
+  rangeInput.value = String(value);
+  numberInput.value = formatted;
+}
+
+function isTypingTarget(target) {
+  return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
+}
+
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function mix(a, b, t) {
+  return a + (b - a) * t;
 }
 
 function formatRaceTime(elapsedSeconds) {

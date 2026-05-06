@@ -14,6 +14,7 @@ export function createRenderer(canvas, mesh, options = {}) {
     lightDirection: gl.getUniformLocation(terrainProgram, "uLightDirection"),
     shadowMap: gl.getUniformLocation(terrainProgram, "uShadowMap"),
     shadowTexelSize: gl.getUniformLocation(terrainProgram, "uShadowTexelSize"),
+    shadowsEnabled: gl.getUniformLocation(terrainProgram, "uShadowsEnabled"),
   };
   const terrainBuffers = {
     position: createBuffer(gl, mesh.positions),
@@ -42,6 +43,7 @@ export function createRenderer(canvas, mesh, options = {}) {
     lightDirection: gl.getUniformLocation(waterProgram, "uLightDirection"),
     texture: gl.getUniformLocation(waterProgram, "uTexture"),
     time: gl.getUniformLocation(waterProgram, "uTime"),
+    alpha: gl.getUniformLocation(waterProgram, "uAlpha"),
   };
   const waterTexture = createRepeatingTextureFromUrl(gl, options.waterTextureUrl);
 
@@ -78,7 +80,7 @@ export function createRenderer(canvas, mesh, options = {}) {
   gl.clearColor(0.75, 0.9, 1.0, 1);
 
   return {
-    render({ camera, time = 0 }) {
+    render({ camera, time = 0, shadowsEnabled = true, accurateTimingEnabled = false, waterAlpha = 0.47 }) {
       resizeCanvasToDisplaySize(canvas);
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -89,16 +91,18 @@ export function createRenderer(canvas, mesh, options = {}) {
       const lightMatrix = createLightProjectionMatrix(mesh.bounds, lightDirection);
       const shadowTexelSize = 1 / shadowMap.size;
 
-      gl.bindFramebuffer(gl.FRAMEBUFFER, shadowMap.framebuffer);
-      gl.viewport(0, 0, shadowMap.size, shadowMap.size);
-      gl.clearColor(1, 1, 1, 1);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      gl.useProgram(depthProgram);
+      if (shadowsEnabled) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, shadowMap.framebuffer);
+        gl.viewport(0, 0, shadowMap.size, shadowMap.size);
+        gl.clearColor(1, 1, 1, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.useProgram(depthProgram);
 
-      for (const model of models) {
-        bindAttribute(gl, model.buffers.position, depthAttributes.position, 3);
-        gl.uniformMatrix4fv(depthUniforms.matrix, false, multiply(lightMatrix, createModelMatrix(model)));
-        gl.drawArrays(gl.TRIANGLES, 0, model.model.vertexCount);
+        for (const model of models) {
+          bindAttribute(gl, model.buffers.position, depthAttributes.position, 3);
+          gl.uniformMatrix4fv(depthUniforms.matrix, false, multiply(lightMatrix, createModelMatrix(model)));
+          gl.drawArrays(gl.TRIANGLES, 0, model.model.vertexCount);
+        }
       }
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -115,9 +119,25 @@ export function createRenderer(canvas, mesh, options = {}) {
       gl.uniform3fv(terrainUniforms.lightDirection, lightDirection);
       gl.uniform1i(terrainUniforms.shadowMap, 1);
       gl.uniform2f(terrainUniforms.shadowTexelSize, shadowTexelSize, shadowTexelSize);
+      gl.uniform1i(terrainUniforms.shadowsEnabled, shadowsEnabled ? 1 : 0);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, shadowMap.texture);
       gl.drawArrays(gl.TRIANGLES, 0, mesh.vertexCount);
+
+      gl.useProgram(modelProgram);
+      gl.uniform3fv(modelUniforms.lightDirection, lightDirection);
+      gl.uniform1i(modelUniforms.texture, 0);
+      for (const model of models) {
+        bindAttribute(gl, model.buffers.position, modelAttributes.position, 3);
+        bindAttribute(gl, model.buffers.texcoord, modelAttributes.texcoord, 2);
+        bindAttribute(gl, model.buffers.normal, modelAttributes.normal, 3);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, model.texture);
+        const modelMatrix = createModelMatrix(model);
+        gl.uniformMatrix4fv(modelUniforms.modelMatrix, false, modelMatrix);
+        gl.uniformMatrix4fv(modelUniforms.matrix, false, multiply(viewProjectionMatrix, modelMatrix));
+        gl.drawArrays(gl.TRIANGLES, 0, model.model.vertexCount);
+      }
 
       if (waterMeshBuffers) {
         gl.useProgram(waterProgram);
@@ -128,6 +148,7 @@ export function createRenderer(canvas, mesh, options = {}) {
         gl.uniform3fv(waterUniforms.lightDirection, lightDirection);
         gl.uniform1i(waterUniforms.texture, 2);
         gl.uniform1f(waterUniforms.time, time * 0.001);
+        gl.uniform1f(waterUniforms.alpha, waterAlpha);
         gl.activeTexture(gl.TEXTURE2);
         gl.bindTexture(gl.TEXTURE_2D, waterTexture);
         gl.enable(gl.BLEND);
@@ -146,19 +167,8 @@ export function createRenderer(canvas, mesh, options = {}) {
         gl.drawArrays(gl.TRIANGLES, 0, mesh.edgeMarkers.vertexCount);
       }
 
-      gl.useProgram(modelProgram);
-      gl.uniform3fv(modelUniforms.lightDirection, lightDirection);
-      gl.uniform1i(modelUniforms.texture, 0);
-      for (const model of models) {
-        bindAttribute(gl, model.buffers.position, modelAttributes.position, 3);
-        bindAttribute(gl, model.buffers.texcoord, modelAttributes.texcoord, 2);
-        bindAttribute(gl, model.buffers.normal, modelAttributes.normal, 3);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, model.texture);
-        const modelMatrix = createModelMatrix(model);
-        gl.uniformMatrix4fv(modelUniforms.modelMatrix, false, modelMatrix);
-        gl.uniformMatrix4fv(modelUniforms.matrix, false, multiply(viewProjectionMatrix, modelMatrix));
-        gl.drawArrays(gl.TRIANGLES, 0, model.model.vertexCount);
+      if (accurateTimingEnabled) {
+        gl.finish();
       }
     },
   };
@@ -418,6 +428,7 @@ const terrainFragmentShaderSource = `
 
   uniform sampler2D uShadowMap;
   uniform vec2 uShadowTexelSize;
+  uniform bool uShadowsEnabled;
 
   varying vec3 vColor;
   varying vec4 vShadowPosition;
@@ -428,6 +439,10 @@ const terrainFragmentShaderSource = `
   }
 
   float shadowAmount(vec4 shadowPosition) {
+    if (!uShadowsEnabled) {
+      return 1.0;
+    }
+
     vec3 projected = shadowPosition.xyz / shadowPosition.w;
     vec2 uv = projected.xy * 0.5 + 0.5;
     float currentDepth = projected.z * 0.5 + 0.5;
@@ -511,6 +526,7 @@ const waterFragmentShaderSource = `
   precision mediump float;
 
   uniform sampler2D uTexture;
+  uniform float uAlpha;
 
   varying vec2 vTexcoord;
   varying float vLight;
@@ -518,7 +534,7 @@ const waterFragmentShaderSource = `
   void main() {
     vec4 texel = texture2D(uTexture, vTexcoord);
     vec3 waterColor = mix(vec3(0.02, 0.22, 0.42), texel.rgb, 0.82) * vLight;
-    gl_FragColor = vec4(waterColor, 0.48);
+    gl_FragColor = vec4(waterColor, uAlpha);
   }
 `;
 

@@ -28,6 +28,52 @@
         <span id="best-lap-time" class="race-hud__value">--:--.--</span>
       </div>
     </div>
+    <aside id="control-panel" class="control-panel" aria-label="Debug controls" hidden>
+      <h1 class="control-panel__title">Controls</h1>
+      <label class="control-field" for="camera-tilt">
+        <span class="control-field__label">Camera tilt</span>
+        <span class="control-field__inputs">
+          <input id="camera-tilt" type="range" min="0" max="102" step="0.1">
+          <input id="camera-tilt-value" class="control-field__number" type="number" min="0" max="102" step="0.1">
+        </span>
+      </label>
+      <label class="control-field" for="penguin-y-offset">
+        <span class="control-field__label">Penguin Y offset</span>
+        <span class="control-field__inputs">
+          <input id="penguin-y-offset" type="range" min="-3" max="3" step="0.01" value="-0.38">
+          <input id="penguin-y-offset-value" class="control-field__number" type="number" min="-3" max="3" step="0.01" value="-0.38">
+        </span>
+      </label>
+      <label class="control-field" for="water-alpha">
+        <span class="control-field__label">Water alpha</span>
+        <span class="control-field__inputs">
+          <input id="water-alpha" type="range" min="0" max="1" step="0.01" value="0.47">
+          <input id="water-alpha-value" class="control-field__number" type="number" min="0" max="1" step="0.01" value="0.47">
+        </span>
+      </label>
+      <label class="control-check" for="shadow-map-enabled">
+        <input id="shadow-map-enabled" type="checkbox" checked>
+        <span>Shadow map</span>
+      </label>
+      <label class="control-check" for="accurate-timing-enabled">
+        <input id="accurate-timing-enabled" type="checkbox">
+        <span>Accurate timing</span>
+      </label>
+      <dl class="control-stats" aria-label="Render stats">
+        <div class="control-stat">
+          <dt>FPS</dt>
+          <dd id="control-fps">--</dd>
+        </div>
+        <div class="control-stat">
+          <dt>Draw last</dt>
+          <dd id="control-draw-last">-- ms</dd>
+        </div>
+        <div class="control-stat">
+          <dt>Draw avg</dt>
+          <dd id="control-draw-average">-- ms</dd>
+        </div>
+      </dl>
+    </aside>
     <script type="module" src="./src/main.js"></script>
   </body>
 </html>

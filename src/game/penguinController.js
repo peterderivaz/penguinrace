@@ -7,7 +7,6 @@ export function createPenguinController({ penguin, course, startLocation }) {
     speed: 0,
     hopVelocity: 0,
     hopHeight: 0,
-    waterHeight: course.heightAt(startLocation.x, startLocation.z) + 0.05,
   };
   const camera = {
     x: state.x,
@@ -17,7 +16,7 @@ export function createPenguinController({ penguin, course, startLocation }) {
   };
 
   window.addEventListener("keydown", (event) => {
-    if (isMovementKey(event.key)) {
+    if (isControlKey(event.key)) {
       event.preventDefault();
       keys.add(event.key);
     }
@@ -41,6 +40,7 @@ export function createPenguinController({ penguin, course, startLocation }) {
     update(deltaSeconds) {
       const trackConstraint = course.trackConstraintAt(state.x, state.z);
       updateMovement(state, keys, deltaSeconds, trackConstraint.maxSpeedFactor);
+      updateCameraTilt(camera, keys, deltaSeconds);
       movePenguin(state, course, deltaSeconds);
       applyStateToPenguin(penguin, course, state);
       updateCamera(camera, state, course.bounds, deltaSeconds);
@@ -61,6 +61,12 @@ function updateMovement(state, keys, deltaSeconds, maxSpeedFactor) {
 
   const steering = (keys.has("ArrowRight") ? 1 : 0) - (keys.has("ArrowLeft") ? 1 : 0);
   state.heading += steering * turnRate * deltaSeconds;
+}
+
+function updateCameraTilt(camera, keys, deltaSeconds) {
+  const tiltRate = 24;
+  const tiltInput = (keys.has("PageUp") ? 1 : 0) - (keys.has("PageDown") ? 1 : 0);
+  camera.tilt = clamp(camera.tilt + tiltInput * tiltRate * deltaSeconds, 0, 202);
 }
 
 function movePenguin(state, course, deltaSeconds) {
@@ -121,7 +127,6 @@ function shortestAngle(angle) {
 
 function applyStateToPenguin(penguin, course, state) {
   penguin.position.x = state.x;
-  penguin.position.y = state.waterHeight;
   penguin.position.z = state.z;
   penguin.rotationY = -state.heading - Math.PI * 0.5;
 }
@@ -140,8 +145,15 @@ function updateCamera(camera, state, bounds, deltaSeconds) {
   camera.z += (clamp(targetZ, -bounds.depth * 0.5 + topViewPadding, bounds.depth * 0.5 - bottomViewPadding) - camera.z) * followRate;
 }
 
-function isMovementKey(key) {
-  return key === "ArrowLeft" || key === "ArrowRight" || key === "ArrowUp" || key === "ArrowDown";
+function isControlKey(key) {
+  return (
+    key === "ArrowLeft" ||
+    key === "ArrowRight" ||
+    key === "ArrowUp" ||
+    key === "ArrowDown" ||
+    key === "PageUp" ||
+    key === "PageDown"
+  );
 }
 
 function clamp(value, min, max) {
