@@ -1,3 +1,5 @@
+const TRACK_EDGE_THRESHOLD = 0.72;
+
 export async function createCourseMesh({ altitudeUrl, maskUrl }) {
   const [altitudeData, maskData] = await Promise.all([
     loadImageData(altitudeUrl),
@@ -142,30 +144,13 @@ function trackConstraintAt(maskData, bounds, worldX, worldZ) {
   const v = worldZ / bounds.depth + 0.5;
   const pixelX = u * (maskData.width - 1);
   const pixelY = v * (maskData.height - 1);
-  const center = passabilityAtPixel(maskData, pixelX, pixelY);
-  let gradientX = 0;
-  let gradientZ = 0;
-  let totalWeight = 0;
-
-  for (let offsetY = -2; offsetY <= 2; offsetY += 1) {
-    for (let offsetX = -2; offsetX <= 2; offsetX += 1) {
-      const distance = Math.hypot(offsetX, offsetY);
-      const weight = 1 / (1 + distance);
-      const passability = passabilityAtPixel(maskData, pixelX + offsetX, pixelY + offsetY);
-      gradientX += passability * offsetX * weight;
-      gradientZ += passability * offsetY * weight;
-      totalWeight += weight;
-    }
-  }
-
-  gradientX /= totalWeight || 1;
-  gradientZ /= totalWeight || 1;
-
-  const worldGradientX = gradientX / (bounds.width / maskData.width);
-  const worldGradientZ = gradientZ / (bounds.depth / maskData.height);
+  const distance = smoothedSignedTrackDistanceAtPixel(maskData, pixelX, pixelY);
+  const center = smoothPassabilityAtPixel(maskData, pixelX, pixelY);
+  const gradient = signedDistanceGradientAtPixel(maskData, pixelX, pixelY);
+  const worldGradientX = gradient.x / (bounds.width / maskData.width);
+  const worldGradientZ = gradient.z / (bounds.depth / maskData.height);
   const gradientLength = Math.hypot(worldGradientX, worldGradientZ);
-  const edgeThreshold = 0.72;
-  const offAmount = clamp((edgeThreshold - center) / edgeThreshold, 0, 1);
+  const offAmount = clamp(-distance / 2.5, 0, 1);
 
   return {
     passability: center,
@@ -180,36 +165,40 @@ function createTrackEdgeMarkers(maskData, bounds, heightAtWorld) {
   const positions = [];
   const colors = [];
   const normals = [];
-  const contourColumns = 260;
+  const contourColumns = 420;
   const contourRows = Math.round(contourColumns * (bounds.depth / bounds.width));
-  const threshold = 0.72;
   const minSpacing = 1.2;
   const markerLength = 0.84;
   const markerWidth = 0.1;
   const markerHeight = 0.14;
   const markerLift = 0.36;
+  const markerInset = 0.24;
   const accepted = new Map();
+  const distanceCache = new Map();
 
   for (let y = 0; y < contourRows; y += 1) {
     for (let x = 0; x < contourColumns; x += 1) {
       const corners = [
-        contourSample(maskData, bounds, contourColumns, contourRows, x, y),
-        contourSample(maskData, bounds, contourColumns, contourRows, x + 1, y),
-        contourSample(maskData, bounds, contourColumns, contourRows, x + 1, y + 1),
-        contourSample(maskData, bounds, contourColumns, contourRows, x, y + 1),
+        contourSample(maskData, bounds, contourColumns, contourRows, x, y, distanceCache),
+        contourSample(maskData, bounds, contourColumns, contourRows, x + 1, y, distanceCache),
+        contourSample(maskData, bounds, contourColumns, contourRows, x + 1, y + 1, distanceCache),
+        contourSample(maskData, bounds, contourColumns, contourRows, x, y + 1, distanceCache),
       ];
-      const segment = contourSegment(corners, threshold);
+      const segment = contourSegment(corners);
       if (!segment) continue;
 
-      const center = {
+      const edgeCenter = {
         x: (segment[0].x + segment[1].x) * 0.5,
         z: (segment[0].z + segment[1].z) * 0.5,
       };
+      const edge = edgeFrameAt(maskData, bounds, edgeCenter, segment);
+      const center = {
+        x: edgeCenter.x + edge.normal.x * markerInset,
+        z: edgeCenter.z + edge.normal.z * markerInset,
+      };
       if (hasNearbyMarker(accepted, center, minSpacing)) continue;
 
-      const tangentX = segment[1].x - segment[0].x;
-      const tangentZ = segment[1].z - segment[0].z;
-      const tangentLength = Math.hypot(tangentX, tangentZ);
+      const tangentLength = Math.hypot(edge.tangent.x, edge.tangent.z);
       if (tangentLength < 0.001) continue;
 
       addAcceptedMarker(accepted, center, minSpacing);
@@ -223,8 +212,8 @@ function createTrackEdgeMarkers(maskData, bounds, heightAtWorld) {
           z: center.z,
         },
         {
-          x: tangentX / tangentLength,
-          z: tangentZ / tangentLength,
+          x: edge.tangent.x / tangentLength,
+          z: edge.tangent.z / tangentLength,
         },
         {
           length: markerLength,
@@ -240,6 +229,41 @@ function createTrackEdgeMarkers(maskData, bounds, heightAtWorld) {
     positions: new Float32Array(positions),
     colors: new Float32Array(colors),
     normals: new Float32Array(normals),
+  };
+}
+
+function edgeFrameAt(maskData, bounds, center, segment) {
+  const u = center.x / bounds.width + 0.5;
+  const v = center.z / bounds.depth + 0.5;
+  const pixelX = u * (maskData.width - 1);
+  const pixelY = v * (maskData.height - 1);
+  const gradient = signedDistanceGradientAtPixel(maskData, pixelX, pixelY);
+  const worldGradient = {
+    x: gradient.x / (bounds.width / maskData.width),
+    z: gradient.z / (bounds.depth / maskData.height),
+  };
+  const length = Math.hypot(worldGradient.x, worldGradient.z);
+
+  if (length > 0.0001) {
+    const normal = {
+      x: worldGradient.x / length,
+      z: worldGradient.z / length,
+    };
+    return {
+      normal,
+      tangent: {
+        x: -normal.z,
+        z: normal.x,
+      },
+    };
+  }
+
+  return {
+    normal: { x: 0, z: 0 },
+    tangent: {
+      x: segment[1].x - segment[0].x,
+      z: segment[1].z - segment[0].z,
+    },
   };
 }
 
@@ -269,32 +293,39 @@ function markerCell(point, spacing) {
   };
 }
 
-function contourSample(maskData, bounds, columns, rows, x, y) {
+function contourSample(maskData, bounds, columns, rows, x, y, distanceCache) {
   const u = x / columns;
   const v = y / rows;
+  const key = `${x},${y}`;
+  let value = distanceCache.get(key);
+  if (value === undefined) {
+    value = smoothedSignedTrackDistanceAtPixel(maskData, u * (maskData.width - 1), v * (maskData.height - 1));
+    distanceCache.set(key, value);
+  }
+
   return {
     x: (u - 0.5) * bounds.width,
     z: (v - 0.5) * bounds.depth,
-    value: passabilityAtPixel(maskData, u * (maskData.width - 1), v * (maskData.height - 1)),
+    value,
   };
 }
 
-function contourSegment(corners, threshold) {
+function contourSegment(corners) {
   const crossings = [];
-  addCrossing(crossings, corners[0], corners[1], threshold);
-  addCrossing(crossings, corners[1], corners[2], threshold);
-  addCrossing(crossings, corners[2], corners[3], threshold);
-  addCrossing(crossings, corners[3], corners[0], threshold);
+  addCrossing(crossings, corners[0], corners[1]);
+  addCrossing(crossings, corners[1], corners[2]);
+  addCrossing(crossings, corners[2], corners[3]);
+  addCrossing(crossings, corners[3], corners[0]);
   if (crossings.length < 2) return null;
   return [crossings[0], crossings[1]];
 }
 
-function addCrossing(crossings, a, b, threshold) {
-  const aAbove = a.value >= threshold;
-  const bAbove = b.value >= threshold;
+function addCrossing(crossings, a, b) {
+  const aAbove = a.value >= 0;
+  const bAbove = b.value >= 0;
   if (aAbove === bAbove) return;
 
-  const t = (threshold - a.value) / (b.value - a.value);
+  const t = -a.value / (b.value - a.value);
   crossings.push({
     x: mix(a.x, b.x, t),
     z: mix(a.z, b.z, t),
@@ -411,6 +442,47 @@ function passabilityAtPixel(imageData, x, y) {
   const [red, green, blue] = samplePixelAt(imageData, x, y);
   const nonRed = Math.max(green, blue);
   return clamp((nonRed * 1.3 - red) * 6 + 0.5, 0, 1);
+}
+
+function smoothPassabilityAtPixel(imageData, x, y) {
+  let weightedPassability = 0;
+  let totalWeight = 0;
+  const radius = 5;
+  const sigma = 2.4;
+
+  for (let offsetY = -radius; offsetY <= radius; offsetY += 1) {
+    for (let offsetX = -radius; offsetX <= radius; offsetX += 1) {
+      const distanceSquared = offsetX * offsetX + offsetY * offsetY;
+      const weight = Math.exp(-distanceSquared / (2 * sigma * sigma));
+      weightedPassability += passabilityAtPixel(imageData, x + offsetX, y + offsetY) * weight;
+      totalWeight += weight;
+    }
+  }
+
+  return weightedPassability / (totalWeight || 1);
+}
+
+function smoothedSignedTrackDistanceAtPixel(imageData, x, y) {
+  const field = smoothPassabilityAtPixel(imageData, x, y) - TRACK_EDGE_THRESHOLD;
+  const gradient = smoothPassabilityGradientAtPixel(imageData, x, y);
+  const gradientLength = Math.hypot(gradient.x, gradient.z);
+  return field / Math.max(gradientLength, 0.03);
+}
+
+function signedDistanceGradientAtPixel(imageData, x, y) {
+  const sampleDistance = 1.75;
+  return {
+    x: smoothedSignedTrackDistanceAtPixel(imageData, x + sampleDistance, y) - smoothedSignedTrackDistanceAtPixel(imageData, x - sampleDistance, y),
+    z: smoothedSignedTrackDistanceAtPixel(imageData, x, y + sampleDistance) - smoothedSignedTrackDistanceAtPixel(imageData, x, y - sampleDistance),
+  };
+}
+
+function smoothPassabilityGradientAtPixel(imageData, x, y) {
+  const sampleDistance = 1.75;
+  return {
+    x: smoothPassabilityAtPixel(imageData, x + sampleDistance, y) - smoothPassabilityAtPixel(imageData, x - sampleDistance, y),
+    z: smoothPassabilityAtPixel(imageData, x, y + sampleDistance) - smoothPassabilityAtPixel(imageData, x, y - sampleDistance),
+  };
 }
 
 function luminance([red, green, blue]) {
