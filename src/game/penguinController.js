@@ -7,6 +7,7 @@ export function createPenguinController({ penguin, course, startLocation }) {
     speed: 0,
     hopVelocity: 0,
     hopHeight: 0,
+    waterHeight: course.heightAt(startLocation.x, startLocation.z) + 0.05,
   };
   const camera = {
     x: state.x,
@@ -30,6 +31,13 @@ export function createPenguinController({ penguin, course, startLocation }) {
 
   return {
     camera,
+    getTelemetry() {
+      return {
+        x: state.x,
+        z: state.z,
+        speed: state.speed,
+      };
+    },
     update(deltaSeconds) {
       const trackConstraint = course.trackConstraintAt(state.x, state.z);
       updateMovement(state, keys, deltaSeconds, trackConstraint.maxSpeedFactor);
@@ -43,7 +51,7 @@ export function createPenguinController({ penguin, course, startLocation }) {
 function updateMovement(state, keys, deltaSeconds, maxSpeedFactor) {
   const acceleration = 13.6;
   const deceleration = 24.32;
-  const maxSpeed = 20.16 * maxSpeedFactor;
+  const maxSpeed = 30.16 * maxSpeedFactor;
   const turnRate = 3;
 
   if (keys.has("ArrowUp")) state.speed += acceleration * deltaSeconds;
@@ -113,7 +121,7 @@ function shortestAngle(angle) {
 
 function applyStateToPenguin(penguin, course, state) {
   penguin.position.x = state.x;
-  penguin.position.y = course.heightAt(state.x, state.z) + state.hopHeight + 0.05;
+  penguin.position.y = state.waterHeight;
   penguin.position.z = state.z;
   penguin.rotationY = -state.heading - Math.PI * 0.5;
 }

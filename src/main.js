@@ -13,6 +13,10 @@ const START_LOCATION = {
 
 async function start() {
   const canvas = document.querySelector("#race-view");
+  const timeDisplay = document.querySelector("#track-time");
+  const speedDisplay = document.querySelector("#track-speed");
+  const lastLapDisplay = document.querySelector("#last-lap-time");
+  const bestLapDisplay = document.querySelector("#best-lap-time");
   const [mesh, penguinModel] = await Promise.all([
     createCourseMesh({
       altitudeUrl: ALTITUDE_URL,
@@ -45,11 +49,30 @@ async function start() {
     startLocation: START_LOCATION,
   });
   let previousTime = 0;
+  let raceStartTime = 0;
+  const lapTimer = createLapTimer(START_LOCATION);
 
   function frame(time) {
+    if (raceStartTime === 0) raceStartTime = time;
     const deltaSeconds = Math.min(0.05, (time - previousTime) / 1000 || 0);
     previousTime = time;
     controller.update(deltaSeconds);
+    const telemetry = controller.getTelemetry();
+    lapTimer.update({
+      elapsedSeconds: (time - raceStartTime) / 1000,
+      x: telemetry.x,
+      z: telemetry.z,
+    });
+    updateHud({
+      timeDisplay,
+      speedDisplay,
+      lastLapDisplay,
+      bestLapDisplay,
+      elapsedSeconds: lapTimer.currentLapSeconds,
+      speed: telemetry.speed,
+      lastLapSeconds: lapTimer.lastLapSeconds,
+      bestLapSeconds: lapTimer.bestLapSeconds,
+    });
     renderer.render({
       time,
       camera: controller.camera,
@@ -61,3 +84,52 @@ async function start() {
 }
 
 start();
+
+function updateHud({ timeDisplay, speedDisplay, lastLapDisplay, bestLapDisplay, elapsedSeconds, speed, lastLapSeconds, bestLapSeconds }) {
+  timeDisplay.textContent = formatRaceTime(elapsedSeconds);
+  speedDisplay.textContent = Math.abs(speed).toFixed(1);
+  lastLapDisplay.textContent = lastLapSeconds === null ? "--:--.--" : formatRaceTime(lastLapSeconds);
+  bestLapDisplay.textContent = bestLapSeconds === null ? "--:--.--" : formatRaceTime(bestLapSeconds);
+}
+
+function formatRaceTime(elapsedSeconds) {
+  const minutes = Math.floor(elapsedSeconds / 60);
+  const seconds = Math.floor(elapsedSeconds % 60);
+  const hundredths = Math.floor((elapsedSeconds % 1) * 100);
+  return `${minutes}:${String(seconds).padStart(2, "0")}.${String(hundredths).padStart(2, "0")}`;
+}
+
+function createLapTimer(startLocation) {
+  const gateRadius = 3.2;
+  const resetRadius = 7.5;
+  const minimumLapSeconds = 8;
+  let armed = false;
+  let lapStartSeconds = 0;
+  let currentElapsedSeconds = 0;
+
+  return {
+    get currentLapSeconds() {
+      return currentElapsedSeconds - lapStartSeconds;
+    },
+    lastLapSeconds: null,
+    bestLapSeconds: null,
+    update({ elapsedSeconds, x, z }) {
+      currentElapsedSeconds = elapsedSeconds;
+      const distanceFromStart = Math.hypot(x - startLocation.x, z - startLocation.z);
+
+      if (!armed && distanceFromStart > resetRadius) {
+        armed = true;
+      }
+
+      if (!armed || distanceFromStart > gateRadius) return;
+
+      const lapSeconds = elapsedSeconds - lapStartSeconds;
+      if (lapSeconds >= minimumLapSeconds) {
+        this.lastLapSeconds = lapSeconds;
+        this.bestLapSeconds = this.bestLapSeconds === null ? lapSeconds : Math.min(this.bestLapSeconds, lapSeconds);
+        lapStartSeconds = elapsedSeconds;
+        armed = false;
+      }
+    },
+  };
+}

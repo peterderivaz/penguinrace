@@ -8,6 +8,26 @@
   </head>
   <body>
     <canvas id="race-view" aria-label="Pengrace course"></canvas>
+    <div class="race-hud" aria-live="polite">
+      <div class="race-hud__stat">
+        <span class="race-hud__label">Time</span>
+        <span id="track-time" class="race-hud__value">0:00.00</span>
+      </div>
+      <div class="race-hud__stat">
+        <span class="race-hud__label">Speed</span>
+        <span id="track-speed" class="race-hud__value">0.0</span>
+      </div>
+    </div>
+    <div class="race-hud race-hud--right" aria-live="polite">
+      <div class="race-hud__stat">
+        <span class="race-hud__label">Last Lap</span>
+        <span id="last-lap-time" class="race-hud__value">--:--.--</span>
+      </div>
+      <div class="race-hud__stat">
+        <span class="race-hud__label">Best Lap</span>
+        <span id="best-lap-time" class="race-hud__value">--:--.--</span>
+      </div>
+    </div>
     <script type="module" src="./src/main.js"></script>
   </body>
 </html>
