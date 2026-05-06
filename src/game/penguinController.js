@@ -85,8 +85,32 @@ function movePenguinStep(state, course, deltaSeconds) {
 
     const movingOutward = deltaX * constraint.normalX + deltaZ * constraint.normalZ < 0;
     if (movingOutward) state.speed *= 1 - constraint.offAmount * 0.35;
+    alignHeadingToEdge(state, constraint, deltaX, deltaZ);
     if (constraint.offAmount > 0.65) state.hopVelocity = Math.max(state.hopVelocity, 2.2 * constraint.offAmount);
   }
+}
+
+function alignHeadingToEdge(state, constraint, deltaX, deltaZ) {
+  if (constraint.normalX === 0 && constraint.normalZ === 0) return;
+
+  const tangentA = {
+    x: -constraint.normalZ,
+    z: constraint.normalX,
+  };
+  const tangentB = {
+    x: constraint.normalZ,
+    z: -constraint.normalX,
+  };
+  const travelX = deltaX || -Math.cos(state.heading) * state.speed;
+  const travelZ = deltaZ || -Math.sin(state.heading) * state.speed;
+  const tangent = travelX * tangentA.x + travelZ * tangentA.z > travelX * tangentB.x + travelZ * tangentB.z ? tangentA : tangentB;
+  const targetHeading = Math.atan2(-tangent.z, -tangent.x);
+  const blend = clamp(constraint.offAmount * 0.35, 0, 0.18);
+  state.heading += shortestAngle(targetHeading - state.heading) * blend;
+}
+
+function shortestAngle(angle) {
+  return Math.atan2(Math.sin(angle), Math.cos(angle));
 }
 
 function applyStateToPenguin(penguin, course, state) {
