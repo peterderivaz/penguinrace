@@ -25,6 +25,11 @@ export function createRenderer(canvas, mesh, options = {}) {
     color: createBuffer(gl, mesh.edgeMarkers.colors),
     normal: createBuffer(gl, mesh.edgeMarkers.normals),
   } : null;
+  const waterMeshBuffers = mesh.waterMesh?.vertexCount ? {
+    position: createBuffer(gl, mesh.waterMesh.positions),
+    color: createBuffer(gl, mesh.waterMesh.colors),
+    normal: createBuffer(gl, mesh.waterMesh.normals),
+  } : null;
 
   const modelProgram = createProgram(gl, modelVertexShaderSource, modelFragmentShaderSource);
   const modelAttributes = {
@@ -105,6 +110,13 @@ export function createRenderer(canvas, mesh, options = {}) {
         bindAttribute(gl, edgeMarkerBuffers.color, terrainAttributes.color, 3);
         bindAttribute(gl, edgeMarkerBuffers.normal, terrainAttributes.normal, 3);
         gl.drawArrays(gl.TRIANGLES, 0, mesh.edgeMarkers.vertexCount);
+      }
+
+      if (waterMeshBuffers) {
+        bindAttribute(gl, waterMeshBuffers.position, terrainAttributes.position, 3);
+        bindAttribute(gl, waterMeshBuffers.color, terrainAttributes.color, 3);
+        bindAttribute(gl, waterMeshBuffers.normal, terrainAttributes.normal, 3);
+        gl.drawArrays(gl.LINES, 0, mesh.waterMesh.vertexCount);
       }
 
       gl.useProgram(modelProgram);

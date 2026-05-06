@@ -65,7 +65,7 @@ function buildMesh(altitudeData, maskData, columns) {
   }
   const heightAtWorld = (worldX, worldZ) => heightAt(heights, bounds, worldX, worldZ);
   const waterLevel = heightAtWorld(WATER_LEVEL_SAMPLE.x, WATER_LEVEL_SAMPLE.z) + WATER_LEVEL_OFFSET;
-  const edgeMarkers = createTrackEdgeMarkers(trackDistanceField, bounds, waterLevel);
+  const trackEdgeGeometry = createTrackEdgeGeometry(trackDistanceField, bounds, waterLevel);
 
   return {
     bounds,
@@ -73,7 +73,8 @@ function buildMesh(altitudeData, maskData, columns) {
     positions: new Float32Array(vertices),
     colors: new Float32Array(colors),
     normals: new Float32Array(normals),
-    edgeMarkers,
+    edgeMarkers: trackEdgeGeometry.markers,
+    waterMesh: trackEdgeGeometry.waterMesh,
     heightAt: heightAtWorld,
     isOnTrack: (worldX, worldZ) => isOnTrack(maskData, bounds, worldX, worldZ),
     trackConstraintAt: (worldX, worldZ) => trackConstraintAt(trackDistanceField, bounds, worldX, worldZ),
@@ -301,10 +302,11 @@ function trackConstraintAt(trackDistanceField, bounds, worldX, worldZ) {
   };
 }
 
-function createTrackEdgeMarkers(trackDistanceField, bounds, waterLevel) {
+function createTrackEdgeGeometry(trackDistanceField, bounds, waterLevel) {
   const positions = [];
   const colors = [];
   const normals = [];
+  const waterEdgePoints = [];
   const contourColumns = 420;
   const contourRows = Math.round(contourColumns * (bounds.depth / bounds.width));
   const markerLength = 0.84;
@@ -327,8 +329,9 @@ function createTrackEdgeMarkers(trackDistanceField, bounds, waterLevel) {
     }
   }
 
-  for (const polyline of stitchContourSegments(segments)) {
-    addMarkersAlongPolyline(positions, colors, normals, trackDistanceField, bounds, waterLevel, polyline, {
+  const polylines = stitchContourSegments(segments);
+  for (const polyline of polylines) {
+    addMarkersAlongPolyline(positions, colors, normals, waterEdgePoints, trackDistanceField, bounds, waterLevel, polyline, {
       markerLength,
       markerWidth,
       markerHeight,
@@ -338,10 +341,13 @@ function createTrackEdgeMarkers(trackDistanceField, bounds, waterLevel) {
   }
 
   return {
-    vertexCount: positions.length / 3,
-    positions: new Float32Array(positions),
-    colors: new Float32Array(colors),
-    normals: new Float32Array(normals),
+    markers: {
+      vertexCount: positions.length / 3,
+      positions: new Float32Array(positions),
+      colors: new Float32Array(colors),
+      normals: new Float32Array(normals),
+    },
+    waterMesh: createTrackWaterMesh(trackDistanceField, bounds, waterLevel, waterEdgePoints),
   };
 }
 
@@ -414,7 +420,7 @@ function contourEdgeKey(a, b) {
   return a < b ? `${a}|${b}` : `${b}|${a}`;
 }
 
-function addMarkersAlongPolyline(positions, colors, normals, trackDistanceField, bounds, waterLevel, polyline, options) {
+function addMarkersAlongPolyline(positions, colors, normals, waterEdgePoints, trackDistanceField, bounds, waterLevel, polyline, options) {
   const lengths = createPolylineLengths(polyline);
   const totalLength = lengths[lengths.length - 1] ?? 0;
   if (totalLength < options.markerLength) return;
@@ -425,7 +431,11 @@ function addMarkersAlongPolyline(positions, colors, normals, trackDistanceField,
     const distance = marker * markerLength;
     const start = samplePolylineAtDistance(polyline, lengths, distance);
     const end = samplePolylineAtDistance(polyline, lengths, distance + markerLength);
-    addEdgeMarkerCuboidBetweenEndpoints(positions, colors, normals, trackDistanceField, bounds, waterLevel, start, end, {
+    const markerEdge = createMarkerEdgeEndpoints(trackDistanceField, bounds, start, end, options.markerInset);
+    if (!markerEdge) continue;
+
+    waterEdgePoints.push(markerEdge.start, markerEdge.end);
+    addEdgeMarkerCuboidBetweenEndpoints(positions, colors, normals, waterLevel, markerEdge.start, markerEdge.end, {
       ...options,
       markerLength,
     });
@@ -467,13 +477,27 @@ function isClosedPolyline(polyline) {
   return Math.hypot(first.x - last.x, first.z - last.z) < 0.001;
 }
 
-function addEdgeMarkerCuboidBetweenEndpoints(positions, colors, normals, trackDistanceField, bounds, waterLevel, edgeStart, edgeEnd, options) {
+function createMarkerEdgeEndpoints(trackDistanceField, bounds, edgeStart, edgeEnd, markerInset) {
   const fallbackTangent = {
     x: edgeEnd.x - edgeStart.x,
     z: edgeEnd.z - edgeStart.z,
   };
-  const start = insetEdgePoint(trackDistanceField, bounds, edgeStart, fallbackTangent, options.markerInset);
-  const end = insetEdgePoint(trackDistanceField, bounds, edgeEnd, fallbackTangent, options.markerInset);
+  const start = insetEdgePoint(trackDistanceField, bounds, edgeStart, fallbackTangent, markerInset);
+  const end = insetEdgePoint(trackDistanceField, bounds, edgeEnd, fallbackTangent, markerInset);
+  const tangent = {
+    x: end.x - start.x,
+    z: end.z - start.z,
+  };
+  const tangentLength = Math.hypot(tangent.x, tangent.z);
+  if (tangentLength < 0.001) return null;
+
+  return {
+    start,
+    end,
+  };
+}
+
+function addEdgeMarkerCuboidBetweenEndpoints(positions, colors, normals, waterLevel, start, end, options) {
   const tangent = {
     x: end.x - start.x,
     z: end.z - start.z,
@@ -505,6 +529,181 @@ function addEdgeMarkerCuboidBetweenEndpoints(positions, colors, normals, trackDi
       height: options.markerHeight,
     },
   );
+}
+
+function createTrackWaterMesh(trackDistanceField, bounds, waterLevel, edgePoints) {
+  const points = uniqueWaterMeshPoints([
+    ...edgePoints,
+    ...createInteriorWaterMeshPoints(trackDistanceField, bounds),
+  ]);
+  const triangles = delaunayTriangulate(points).filter((triangle) => isWaterTriangle(trackDistanceField, bounds, points, triangle));
+  const positions = [];
+  const colors = [];
+  const normals = [];
+  const edgeKeys = new Set();
+
+  for (const triangle of triangles) {
+    addWaterMeshEdge(positions, colors, normals, edgeKeys, points, waterLevel, triangle[0], triangle[1]);
+    addWaterMeshEdge(positions, colors, normals, edgeKeys, points, waterLevel, triangle[1], triangle[2]);
+    addWaterMeshEdge(positions, colors, normals, edgeKeys, points, waterLevel, triangle[2], triangle[0]);
+  }
+
+  return {
+    vertexCount: positions.length / 3,
+    positions: new Float32Array(positions),
+    colors: new Float32Array(colors),
+    normals: new Float32Array(normals),
+  };
+}
+
+function createInteriorWaterMeshPoints(trackDistanceField, bounds) {
+  const points = [];
+  const spacing = 2.4;
+  for (let z = -bounds.depth * 0.5 + spacing; z < bounds.depth * 0.5; z += spacing) {
+    for (let x = -bounds.width * 0.5 + spacing; x < bounds.width * 0.5; x += spacing) {
+      if (distanceFieldAtWorld(trackDistanceField, bounds, x, z) > 1.4) {
+        points.push({ x, z });
+      }
+    }
+  }
+  return points;
+}
+
+function uniqueWaterMeshPoints(points) {
+  const unique = [];
+  const keys = new Set();
+  for (const point of points) {
+    const key = `${Math.round(point.x * 100)},${Math.round(point.z * 100)}`;
+    if (keys.has(key)) continue;
+    keys.add(key);
+    unique.push(point);
+  }
+  return unique;
+}
+
+function addWaterMeshEdge(positions, colors, normals, edgeKeys, points, waterLevel, a, b) {
+  const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+  if (edgeKeys.has(key)) return;
+  edgeKeys.add(key);
+
+  for (const index of [a, b]) {
+    const point = points[index];
+    positions.push(point.x, waterLevel + 0.025, point.z);
+    colors.push(0.03, 0.75, 1.0);
+    normals.push(0, 1, 0);
+  }
+}
+
+function isWaterTriangle(trackDistanceField, bounds, points, triangle) {
+  const a = points[triangle[0]];
+  const b = points[triangle[1]];
+  const c = points[triangle[2]];
+  const centroid = {
+    x: (a.x + b.x + c.x) / 3,
+    z: (a.z + b.z + c.z) / 3,
+  };
+  const longestEdge = Math.max(
+    Math.hypot(a.x - b.x, a.z - b.z),
+    Math.hypot(b.x - c.x, b.z - c.z),
+    Math.hypot(c.x - a.x, c.z - a.z),
+  );
+
+  if (longestEdge > 6.5) return false;
+  if (distanceFieldAtWorld(trackDistanceField, bounds, centroid.x, centroid.z) < 0.15) return false;
+
+  const edgeSamples = [
+    { x: (a.x + b.x) * 0.5, z: (a.z + b.z) * 0.5 },
+    { x: (b.x + c.x) * 0.5, z: (b.z + c.z) * 0.5 },
+    { x: (c.x + a.x) * 0.5, z: (c.z + a.z) * 0.5 },
+  ];
+  return edgeSamples.every((point) => distanceFieldAtWorld(trackDistanceField, bounds, point.x, point.z) > -0.35);
+}
+
+function delaunayTriangulate(inputPoints) {
+  if (inputPoints.length < 3) return [];
+
+  const points = inputPoints.map((point) => ({ x: point.x, z: point.z }));
+  const bounds = points.reduce((result, point) => ({
+    minX: Math.min(result.minX, point.x),
+    maxX: Math.max(result.maxX, point.x),
+    minZ: Math.min(result.minZ, point.z),
+    maxZ: Math.max(result.maxZ, point.z),
+  }), {
+    minX: Infinity,
+    maxX: -Infinity,
+    minZ: Infinity,
+    maxZ: -Infinity,
+  });
+  const span = Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ) || 1;
+  const centerX = (bounds.minX + bounds.maxX) * 0.5;
+  const centerZ = (bounds.minZ + bounds.maxZ) * 0.5;
+  const superStart = points.length;
+  points.push(
+    { x: centerX - span * 20, z: centerZ - span * 2 },
+    { x: centerX, z: centerZ + span * 20 },
+    { x: centerX + span * 20, z: centerZ - span * 2 },
+  );
+
+  let triangles = [[superStart, superStart + 1, superStart + 2]];
+  for (let pointIndex = 0; pointIndex < inputPoints.length; pointIndex += 1) {
+    const point = points[pointIndex];
+    const badTriangles = [];
+
+    for (const triangle of triangles) {
+      if (isPointInCircumcircle(point, points[triangle[0]], points[triangle[1]], points[triangle[2]])) {
+        badTriangles.push(triangle);
+      }
+    }
+
+    const polygon = uniqueBoundaryEdges(badTriangles);
+    triangles = triangles.filter((triangle) => !badTriangles.includes(triangle));
+    for (const [a, b] of polygon) {
+      triangles.push([a, b, pointIndex]);
+    }
+  }
+
+  return triangles.filter((triangle) => triangle.every((index) => index < inputPoints.length));
+}
+
+function uniqueBoundaryEdges(triangles) {
+  const edges = new Map();
+  for (const triangle of triangles) {
+    addDelaunayEdge(edges, triangle[0], triangle[1]);
+    addDelaunayEdge(edges, triangle[1], triangle[2]);
+    addDelaunayEdge(edges, triangle[2], triangle[0]);
+  }
+  return [...edges.values()].filter((edge) => edge.count === 1).map((edge) => edge.indices);
+}
+
+function addDelaunayEdge(edges, a, b) {
+  const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+  const edge = edges.get(key) ?? {
+    indices: [a, b],
+    count: 0,
+  };
+  edge.count += 1;
+  edges.set(key, edge);
+}
+
+function isPointInCircumcircle(point, a, b, c) {
+  const ax = a.x - point.x;
+  const ay = a.z - point.z;
+  const bx = b.x - point.x;
+  const by = b.z - point.z;
+  const cx = c.x - point.x;
+  const cy = c.z - point.z;
+  const determinant =
+    (ax * ax + ay * ay) * (bx * cy - cx * by) -
+    (bx * bx + by * by) * (ax * cy - cx * ay) +
+    (cx * cx + cy * cy) * (ax * by - bx * ay);
+  const orientation = (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
+  return orientation > 0 ? determinant > 0 : determinant < 0;
+}
+
+function distanceFieldAtWorld(trackDistanceField, bounds, worldX, worldZ) {
+  const u = worldX / bounds.width + 0.5;
+  const v = worldZ / bounds.depth + 0.5;
+  return sampleTrackDistance(trackDistanceField, u * (trackDistanceField.width - 1), v * (trackDistanceField.height - 1));
 }
 
 function insetEdgePoint(trackDistanceField, bounds, point, fallbackTangent, inset) {
