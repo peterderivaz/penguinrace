@@ -1,5 +1,10 @@
 const TRACK_DISTANCE_GAUSSIAN_5 = [1, 4, 7, 4, 1];
 const TRACK_DISTANCE_GAUSSIAN_TOTAL = 289;
+const WATER_LEVEL_SAMPLE = {
+  x: -4.3,
+  z: 19.3,
+};
+const WATER_LEVEL_OFFSET = 2.2;
 
 export async function createCourseMesh({ altitudeUrl, maskUrl }) {
   const [altitudeData, maskData] = await Promise.all([
@@ -59,7 +64,8 @@ function buildMesh(altitudeData, maskData, columns) {
     }
   }
   const heightAtWorld = (worldX, worldZ) => heightAt(heights, bounds, worldX, worldZ);
-  const edgeMarkers = createTrackEdgeMarkers(trackDistanceField, bounds, heightAtWorld);
+  const waterLevel = heightAtWorld(WATER_LEVEL_SAMPLE.x, WATER_LEVEL_SAMPLE.z) + WATER_LEVEL_OFFSET;
+  const edgeMarkers = createTrackEdgeMarkers(trackDistanceField, bounds, waterLevel);
 
   return {
     bounds,
@@ -295,7 +301,7 @@ function trackConstraintAt(trackDistanceField, bounds, worldX, worldZ) {
   };
 }
 
-function createTrackEdgeMarkers(trackDistanceField, bounds, heightAtWorld) {
+function createTrackEdgeMarkers(trackDistanceField, bounds, waterLevel) {
   const positions = [];
   const colors = [];
   const normals = [];
@@ -304,7 +310,7 @@ function createTrackEdgeMarkers(trackDistanceField, bounds, heightAtWorld) {
   const markerLength = 0.84;
   const markerWidth = 0.1;
   const markerHeight = 0.14;
-  const markerLift = 0.36;
+  const markerLift = 0;
   const markerInset = 0.24;
   const distanceCache = new Map();
   const segments = [];
@@ -322,7 +328,7 @@ function createTrackEdgeMarkers(trackDistanceField, bounds, heightAtWorld) {
   }
 
   for (const polyline of stitchContourSegments(segments)) {
-    addMarkersAlongPolyline(positions, colors, normals, trackDistanceField, bounds, heightAtWorld, polyline, {
+    addMarkersAlongPolyline(positions, colors, normals, trackDistanceField, bounds, waterLevel, polyline, {
       markerLength,
       markerWidth,
       markerHeight,
@@ -408,7 +414,7 @@ function contourEdgeKey(a, b) {
   return a < b ? `${a}|${b}` : `${b}|${a}`;
 }
 
-function addMarkersAlongPolyline(positions, colors, normals, trackDistanceField, bounds, heightAtWorld, polyline, options) {
+function addMarkersAlongPolyline(positions, colors, normals, trackDistanceField, bounds, waterLevel, polyline, options) {
   const lengths = createPolylineLengths(polyline);
   const totalLength = lengths[lengths.length - 1] ?? 0;
   if (totalLength < options.markerLength) return;
@@ -419,7 +425,7 @@ function addMarkersAlongPolyline(positions, colors, normals, trackDistanceField,
     const distance = marker * markerLength;
     const start = samplePolylineAtDistance(polyline, lengths, distance);
     const end = samplePolylineAtDistance(polyline, lengths, distance + markerLength);
-    addEdgeMarkerCuboidBetweenEndpoints(positions, colors, normals, trackDistanceField, bounds, heightAtWorld, start, end, {
+    addEdgeMarkerCuboidBetweenEndpoints(positions, colors, normals, trackDistanceField, bounds, waterLevel, start, end, {
       ...options,
       markerLength,
     });
@@ -461,7 +467,7 @@ function isClosedPolyline(polyline) {
   return Math.hypot(first.x - last.x, first.z - last.z) < 0.001;
 }
 
-function addEdgeMarkerCuboidBetweenEndpoints(positions, colors, normals, trackDistanceField, bounds, heightAtWorld, edgeStart, edgeEnd, options) {
+function addEdgeMarkerCuboidBetweenEndpoints(positions, colors, normals, trackDistanceField, bounds, waterLevel, edgeStart, edgeEnd, options) {
   const fallbackTangent = {
     x: edgeEnd.x - edgeStart.x,
     z: edgeEnd.z - edgeStart.z,
@@ -486,7 +492,7 @@ function addEdgeMarkerCuboidBetweenEndpoints(positions, colors, normals, trackDi
     normals,
     {
       x: center.x,
-      y: heightAtWorld(center.x, center.z) + options.markerLift,
+      y: waterLevel + options.markerLift,
       z: center.z,
     },
     {

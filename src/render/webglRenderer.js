@@ -373,15 +373,15 @@ const terrainFragmentShaderSource = `
 
     float shadow = 0.0;
     float bias = 0.0012;
-    for (int x = -1; x <= 1; x += 1) {
-      for (int y = -1; y <= 1; y += 1) {
+    for (int x = -2; x <= 2; x += 1) {
+      for (int y = -2; y <= 2; y += 1) {
         vec2 offset = vec2(float(x), float(y)) * uShadowTexelSize;
         float closestDepth = unpackDepth(texture2D(uShadowMap, uv + offset));
         shadow += currentDepth - bias > closestDepth ? 0.35 : 1.0;
       }
     }
 
-    return shadow / 9.0;
+    return shadow / 25.0;
   }
 
   void main() {
