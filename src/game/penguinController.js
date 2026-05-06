@@ -11,7 +11,11 @@ export function createPenguinController({ penguin, course, startLocation }) {
   const camera = {
     x: state.x,
     z: state.z,
+    baseViewWidth: course.bounds.width * 0.17,
     viewWidth: course.bounds.width * 0.17,
+    zoom: 1,
+    minZoom: 1,
+    maxZoom: 1.35,
     tilt: 14,
   };
 
@@ -126,16 +130,26 @@ function shortestAngle(angle) {
 }
 
 function applyStateToPenguin(penguin, course, state) {
+  const speedRatio = clamp(Math.abs(state.speed) / 20.16, 0, 1);
+  const baseRotationX = penguin.baseRotationX ?? penguin.rotationX ?? 0;
+  const maxSpeedTilt = penguin.maxSpeedTilt ?? 0;
   penguin.position.x = state.x;
   penguin.position.z = state.z;
+  penguin.rotationX = baseRotationX - maxSpeedTilt * speedRatio;
   penguin.rotationY = -state.heading - Math.PI * 0.5;
 }
 
 function updateCamera(camera, state, bounds, deltaSeconds) {
   const speedRatio = clamp(Math.abs(state.speed) / 20.16, 0, 1);
+  const minZoom = Math.min(camera.minZoom, camera.maxZoom);
+  const maxZoom = Math.max(camera.minZoom, camera.maxZoom);
+  const targetZoom = mix(maxZoom, minZoom, speedRatio);
+  const zoomRate = 1 - Math.exp(-3.5 * deltaSeconds);
   const leadDistance = 2.5 + speedRatio * 5.5;
   const targetX = state.x - Math.cos(state.heading) * leadDistance;
   const targetZ = state.z - Math.sin(state.heading) * leadDistance;
+  camera.zoom += (targetZoom - camera.zoom) * zoomRate;
+  camera.viewWidth = camera.baseViewWidth / camera.zoom;
   const halfView = camera.viewWidth * 0.5;
   const topViewPadding = Math.max(0, halfView - 3);
   const bottomViewPadding = halfView + 3;
@@ -158,4 +172,8 @@ function isControlKey(key) {
 
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
+}
+
+function mix(a, b, t) {
+  return a + (b - a) * t;
 }

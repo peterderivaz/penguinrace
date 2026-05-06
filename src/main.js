@@ -33,13 +33,15 @@ async function start() {
       z: START_LOCATION.z,
     },
     rotationX: Math.PI * 0.5,
+    baseRotationX: Math.PI * 0.5,
+    maxSpeedTilt: degreesToRadians(30),
     rotationY: -Math.PI * 0.5,
     pivot: {
       x: 0,
       y: 0.55,
       z: 0.65,
     },
-    scale: 1.2,
+    scale: 0.96,
   };
   penguin.position.y = mesh.waterLevel - modelBottomYAtOrigin(penguin);
   const basePenguinY = penguin.position.y;
@@ -54,6 +56,7 @@ async function start() {
   });
   const controls = createControlPanel({
     camera: controller.camera,
+    penguin,
   });
   const drawStats = createDrawStats();
   let previousTime = 0;
@@ -132,10 +135,16 @@ function updateHud({ timeDisplay, speedDisplay, lastLapDisplay, bestLapDisplay, 
   bestLapDisplay.textContent = bestLapSeconds === null ? "--:--.--" : formatRaceTime(bestLapSeconds);
 }
 
-function createControlPanel({ camera }) {
+function createControlPanel({ camera, penguin }) {
   const panel = document.querySelector("#control-panel");
   const cameraTilt = document.querySelector("#camera-tilt");
   const cameraTiltValue = document.querySelector("#camera-tilt-value");
+  const cameraMinZoom = document.querySelector("#camera-min-zoom");
+  const cameraMinZoomValue = document.querySelector("#camera-min-zoom-value");
+  const cameraMaxZoom = document.querySelector("#camera-max-zoom");
+  const cameraMaxZoomValue = document.querySelector("#camera-max-zoom-value");
+  const penguinMaxTilt = document.querySelector("#penguin-max-tilt");
+  const penguinMaxTiltValue = document.querySelector("#penguin-max-tilt-value");
   const penguinYOffset = document.querySelector("#penguin-y-offset");
   const penguinYOffsetValue = document.querySelector("#penguin-y-offset-value");
   const waterAlpha = document.querySelector("#water-alpha");
@@ -154,6 +163,15 @@ function createControlPanel({ camera }) {
 
   bindNumericControl(cameraTilt, cameraTiltValue, camera.tilt, (value) => {
     camera.tilt = value;
+  });
+  bindNumericControl(cameraMinZoom, cameraMinZoomValue, camera.minZoom, (value) => {
+    camera.minZoom = value;
+  });
+  bindNumericControl(cameraMaxZoom, cameraMaxZoomValue, camera.maxZoom, (value) => {
+    camera.maxZoom = value;
+  });
+  bindNumericControl(penguinMaxTilt, penguinMaxTiltValue, radiansToDegrees(penguin.maxSpeedTilt), (value) => {
+    penguin.maxSpeedTilt = degreesToRadians(value);
   });
   bindNumericControl(penguinYOffset, penguinYOffsetValue, state.penguinYOffset, (value) => {
     state.penguinYOffset = value;
@@ -189,6 +207,9 @@ function createControlPanel({ camera }) {
     },
     sync() {
       syncControlValue(cameraTilt, cameraTiltValue, camera.tilt);
+      syncControlValue(cameraMinZoom, cameraMinZoomValue, camera.minZoom);
+      syncControlValue(cameraMaxZoom, cameraMaxZoomValue, camera.maxZoom);
+      syncControlValue(penguinMaxTilt, penguinMaxTiltValue, radiansToDegrees(penguin.maxSpeedTilt));
       syncControlValue(penguinYOffset, penguinYOffsetValue, state.penguinYOffset);
       syncControlValue(waterAlpha, waterAlphaValue, state.waterAlpha);
     },
@@ -258,6 +279,14 @@ function clamp(value, min, max) {
 
 function mix(a, b, t) {
   return a + (b - a) * t;
+}
+
+function degreesToRadians(degrees) {
+  return degrees * Math.PI / 180;
+}
+
+function radiansToDegrees(radians) {
+  return radians * 180 / Math.PI;
 }
 
 function formatRaceTime(elapsedSeconds) {
