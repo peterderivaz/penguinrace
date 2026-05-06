@@ -29,6 +29,11 @@ async function start() {
     },
     rotationX: Math.PI * 0.5,
     rotationY: -Math.PI * 0.5,
+    pivot: {
+      x: 0,
+      y: 0.55,
+      z: 0.65,
+    },
     scale: 1.2,
   };
   const renderer = createRenderer(canvas, mesh, {
