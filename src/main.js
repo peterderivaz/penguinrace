@@ -176,10 +176,8 @@ function createControlPanel({ camera, penguin }) {
   const trailLifetimeValue = document.querySelector("#trail-lifetime-value");
   const trailCircleSize = document.querySelector("#trail-circle-size");
   const trailCircleSizeValue = document.querySelector("#trail-circle-size-value");
-  const trailMinCircles = document.querySelector("#trail-min-circles");
-  const trailMinCirclesValue = document.querySelector("#trail-min-circles-value");
-  const trailMaxCircles = document.querySelector("#trail-max-circles");
-  const trailMaxCirclesValue = document.querySelector("#trail-max-circles-value");
+  const trailCircleSpacing = document.querySelector("#trail-circle-spacing");
+  const trailCircleSpacingValue = document.querySelector("#trail-circle-spacing-value");
   const trailRibbonWidth = document.querySelector("#trail-ribbon-width");
   const trailRibbonWidthValue = document.querySelector("#trail-ribbon-width-value");
   const trailAccumulationFade = document.querySelector("#trail-accumulation-fade");
@@ -200,8 +198,7 @@ function createControlPanel({ camera, penguin }) {
       intensity: Number(trailIntensity.value),
       lifetime: Number(trailLifetime.value),
       circleSize: Number(trailCircleSize.value),
-      minCirclesPerSecond: Number(trailMinCircles.value),
-      maxCirclesPerSecond: Number(trailMaxCircles.value),
+      circleSpacing: Number(trailCircleSpacing.value),
       ribbonWidth: Number(trailRibbonWidth.value),
       accumulationFade: Number(trailAccumulationFade.value),
     },
@@ -242,11 +239,8 @@ function createControlPanel({ camera, penguin }) {
   bindNumericControl(trailCircleSize, trailCircleSizeValue, state.trailSettings.circleSize, (value) => {
     state.trailSettings.circleSize = value;
   });
-  bindNumericControl(trailMinCircles, trailMinCirclesValue, state.trailSettings.minCirclesPerSecond, (value) => {
-    state.trailSettings.minCirclesPerSecond = value;
-  });
-  bindNumericControl(trailMaxCircles, trailMaxCirclesValue, state.trailSettings.maxCirclesPerSecond, (value) => {
-    state.trailSettings.maxCirclesPerSecond = value;
+  bindNumericControl(trailCircleSpacing, trailCircleSpacingValue, state.trailSettings.circleSpacing, (value) => {
+    state.trailSettings.circleSpacing = value;
   });
   bindNumericControl(trailRibbonWidth, trailRibbonWidthValue, state.trailSettings.ribbonWidth, (value) => {
     state.trailSettings.ribbonWidth = value;
@@ -304,8 +298,7 @@ function createControlPanel({ camera, penguin }) {
       syncControlValue(trailIntensity, trailIntensityValue, state.trailSettings.intensity);
       syncControlValue(trailLifetime, trailLifetimeValue, state.trailSettings.lifetime);
       syncControlValue(trailCircleSize, trailCircleSizeValue, state.trailSettings.circleSize);
-      syncControlValue(trailMinCircles, trailMinCirclesValue, state.trailSettings.minCirclesPerSecond);
-      syncControlValue(trailMaxCircles, trailMaxCirclesValue, state.trailSettings.maxCirclesPerSecond);
+      syncControlValue(trailCircleSpacing, trailCircleSpacingValue, state.trailSettings.circleSpacing);
       syncControlValue(trailRibbonWidth, trailRibbonWidthValue, state.trailSettings.ribbonWidth);
       syncControlValue(trailAccumulationFade, trailAccumulationFadeValue, state.trailSettings.accumulationFade);
     },
