@@ -124,10 +124,12 @@ function updateCamera(camera, state, bounds, deltaSeconds) {
   const targetX = state.x - Math.cos(state.heading) * leadDistance;
   const targetZ = state.z - Math.sin(state.heading) * leadDistance;
   const halfView = camera.viewWidth * 0.5;
+  const topViewPadding = Math.max(0, halfView - 3);
+  const bottomViewPadding = halfView + 3;
   const followRate = 1 - Math.exp(-5 * deltaSeconds);
 
   camera.x += (clamp(targetX, -bounds.width * 0.5 + halfView, bounds.width * 0.5 - halfView) - camera.x) * followRate;
-  camera.z += (clamp(targetZ, -bounds.depth * 0.5 + halfView, bounds.depth * 0.5 - halfView) - camera.z) * followRate;
+  camera.z += (clamp(targetZ, -bounds.depth * 0.5 + topViewPadding, bounds.depth * 0.5 - bottomViewPadding) - camera.z) * followRate;
 }
 
 function isMovementKey(key) {
