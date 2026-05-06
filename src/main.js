@@ -27,8 +27,9 @@ async function start() {
       y: mesh.heightAt(START_LOCATION.x, START_LOCATION.z) + 0.05,
       z: START_LOCATION.z,
     },
-    rotationY: Math.PI * 0.5,
-    scale: 1.6,
+    rotationX: Math.PI * 0.5,
+    rotationY: -Math.PI * 0.5,
+    scale: 1.2,
   };
   const renderer = createRenderer(canvas, mesh, {
     models: [penguin],

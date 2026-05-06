@@ -185,15 +185,18 @@ function multiply(a, b) {
 
 function createModelMatrix(model) {
   const scale = model.scale ?? 1;
+  const rotationX = model.rotationX ?? 0;
   const rotationY = model.rotationY ?? 0;
+  const cx = Math.cos(rotationX);
+  const sx = Math.sin(rotationX);
   const cos = Math.cos(rotationY);
   const sin = Math.sin(rotationY);
   const position = model.position;
 
   return new Float32Array([
     cos * scale, 0, -sin * scale, 0,
-    0, scale, 0, 0,
-    sin * scale, 0, cos * scale, 0,
+    sx * sin * scale, cx * scale, sx * cos * scale, 0,
+    cx * sin * scale, -sx * scale, cx * cos * scale, 0,
     position.x, position.y, position.z, 1,
   ]);
 }
