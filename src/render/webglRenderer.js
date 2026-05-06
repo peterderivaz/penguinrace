@@ -10,7 +10,10 @@ export function createRenderer(canvas, mesh, options = {}) {
   };
   const terrainUniforms = {
     matrix: gl.getUniformLocation(terrainProgram, "uMatrix"),
+    lightMatrix: gl.getUniformLocation(terrainProgram, "uLightMatrix"),
     lightDirection: gl.getUniformLocation(terrainProgram, "uLightDirection"),
+    shadowMap: gl.getUniformLocation(terrainProgram, "uShadowMap"),
+    shadowTexelSize: gl.getUniformLocation(terrainProgram, "uShadowTexelSize"),
   };
   const terrainBuffers = {
     position: createBuffer(gl, mesh.positions),
@@ -27,8 +30,11 @@ export function createRenderer(canvas, mesh, options = {}) {
   const modelUniforms = {
     matrix: gl.getUniformLocation(modelProgram, "uMatrix"),
     modelMatrix: gl.getUniformLocation(modelProgram, "uModelMatrix"),
+    lightMatrix: gl.getUniformLocation(modelProgram, "uLightMatrix"),
     lightDirection: gl.getUniformLocation(modelProgram, "uLightDirection"),
     texture: gl.getUniformLocation(modelProgram, "uTexture"),
+    shadowMap: gl.getUniformLocation(modelProgram, "uShadowMap"),
+    shadowTexelSize: gl.getUniformLocation(modelProgram, "uShadowTexelSize"),
   };
   const models = (options.models ?? []).map((modelInstance) => ({
     ...modelInstance,
@@ -39,6 +45,14 @@ export function createRenderer(canvas, mesh, options = {}) {
     },
     texture: createTexture(gl, modelInstance.model.texture),
   }));
+  const depthProgram = createProgram(gl, depthVertexShaderSource, depthFragmentShaderSource);
+  const depthAttributes = {
+    position: gl.getAttribLocation(depthProgram, "aPosition"),
+  };
+  const depthUniforms = {
+    matrix: gl.getUniformLocation(depthProgram, "uMatrix"),
+  };
+  const shadowMap = createShadowMap(gl, 2048);
 
   gl.enable(gl.DEPTH_TEST);
   gl.clearColor(0.75, 0.9, 1.0, 1);
@@ -51,27 +65,56 @@ export function createRenderer(canvas, mesh, options = {}) {
 
       const aspect = canvas.width / canvas.height;
       const viewProjectionMatrix = createViewProjectionMatrix(camera, aspect);
-      const lightDirection = normalize([0.35, 0.7, 0.25]);
+      const lightDirection = normalize([0.55, 0.35, 0.3]);
+      const lightMatrix = createLightProjectionMatrix(mesh.bounds, lightDirection);
+      const shadowTexelSize = 1 / shadowMap.size;
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, shadowMap.framebuffer);
+      gl.viewport(0, 0, shadowMap.size, shadowMap.size);
+      gl.clearColor(1, 1, 1, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(depthProgram);
+
+      for (const model of models) {
+        bindAttribute(gl, model.buffers.position, depthAttributes.position, 3);
+        gl.uniformMatrix4fv(depthUniforms.matrix, false, multiply(lightMatrix, createModelMatrix(model)));
+        gl.drawArrays(gl.TRIANGLES, 0, model.model.vertexCount);
+      }
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.clearColor(0.75, 0.9, 1.0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
       gl.useProgram(terrainProgram);
       bindAttribute(gl, terrainBuffers.position, terrainAttributes.position, 3);
       bindAttribute(gl, terrainBuffers.color, terrainAttributes.color, 3);
       bindAttribute(gl, terrainBuffers.normal, terrainAttributes.normal, 3);
       gl.uniformMatrix4fv(terrainUniforms.matrix, false, viewProjectionMatrix);
+      gl.uniformMatrix4fv(terrainUniforms.lightMatrix, false, lightMatrix);
       gl.uniform3fv(terrainUniforms.lightDirection, lightDirection);
+      gl.uniform1i(terrainUniforms.shadowMap, 1);
+      gl.uniform2f(terrainUniforms.shadowTexelSize, shadowTexelSize, shadowTexelSize);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, shadowMap.texture);
       gl.drawArrays(gl.TRIANGLES, 0, mesh.vertexCount);
 
       gl.useProgram(modelProgram);
       gl.uniform3fv(modelUniforms.lightDirection, lightDirection);
       gl.uniform1i(modelUniforms.texture, 0);
+      gl.uniform1i(modelUniforms.shadowMap, 1);
+      gl.uniform2f(modelUniforms.shadowTexelSize, shadowTexelSize, shadowTexelSize);
       for (const model of models) {
         bindAttribute(gl, model.buffers.position, modelAttributes.position, 3);
         bindAttribute(gl, model.buffers.texcoord, modelAttributes.texcoord, 2);
         bindAttribute(gl, model.buffers.normal, modelAttributes.normal, 3);
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, model.texture);
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, shadowMap.texture);
         const modelMatrix = createModelMatrix(model);
         gl.uniformMatrix4fv(modelUniforms.modelMatrix, false, modelMatrix);
+        gl.uniformMatrix4fv(modelUniforms.lightMatrix, false, multiply(lightMatrix, modelMatrix));
         gl.uniformMatrix4fv(modelUniforms.matrix, false, multiply(viewProjectionMatrix, modelMatrix));
         gl.drawArrays(gl.TRIANGLES, 0, model.model.vertexCount);
       }
@@ -103,6 +146,39 @@ function createTexture(gl, bitmap) {
   return texture;
 }
 
+function createShadowMap(gl, size) {
+  const texture = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+
+  const depthBuffer = gl.createRenderbuffer();
+  gl.bindRenderbuffer(gl.RENDERBUFFER, depthBuffer);
+  gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, size, size);
+
+  const framebuffer = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depthBuffer);
+
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+    throw new Error("Could not create shadow map framebuffer.");
+  }
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+  gl.bindTexture(gl.TEXTURE_2D, null);
+
+  return {
+    framebuffer,
+    texture,
+    size,
+  };
+}
+
 function resizeCanvasToDisplaySize(canvas) {
   const width = Math.floor(canvas.clientWidth * window.devicePixelRatio);
   const height = Math.floor(canvas.clientHeight * window.devicePixelRatio);
@@ -124,6 +200,17 @@ function createViewProjectionMatrix(camera, aspect) {
   const eye = [camera.x, 55, camera.z - camera.tilt];
   const target = [camera.x, 0, camera.z + 4];
   return multiply(projection, lookAt(eye, target, [0, 1, 0]));
+}
+
+function createLightProjectionMatrix(bounds, lightDirection) {
+  const projection = orthographic(-60, 60, -40, 40, 1, 180);
+  const target = [0, 0, 0];
+  const eye = [
+    target[0] + lightDirection[0] * 85,
+    target[1] + lightDirection[1] * 85,
+    target[2] + lightDirection[2] * 85,
+  ];
+  return multiply(projection, lookAt(eye, target, [0, 0, -1]));
 }
 
 function createProgram(gl, vertexSource, fragmentSource) {
@@ -228,13 +315,16 @@ const terrainVertexShaderSource = `
   attribute vec3 aNormal;
 
   uniform mat4 uMatrix;
+  uniform mat4 uLightMatrix;
   uniform vec3 uLightDirection;
 
   varying vec3 vColor;
+  varying vec4 vShadowPosition;
 
   void main() {
     float light = max(dot(normalize(aNormal), normalize(uLightDirection)), 0.0);
     vColor = aColor * (0.55 + light * 0.55);
+    vShadowPosition = uLightMatrix * vec4(aPosition, 1.0);
     gl_Position = uMatrix * vec4(aPosition, 1.0);
   }
 `;
@@ -242,10 +332,41 @@ const terrainVertexShaderSource = `
 const terrainFragmentShaderSource = `
   precision mediump float;
 
+  uniform sampler2D uShadowMap;
+  uniform vec2 uShadowTexelSize;
+
   varying vec3 vColor;
+  varying vec4 vShadowPosition;
+
+  float unpackDepth(vec4 color) {
+    const vec4 bitShift = vec4(1.0 / 16777216.0, 1.0 / 65536.0, 1.0 / 256.0, 1.0);
+    return dot(color, bitShift);
+  }
+
+  float shadowAmount(vec4 shadowPosition) {
+    vec3 projected = shadowPosition.xyz / shadowPosition.w;
+    vec2 uv = projected.xy * 0.5 + 0.5;
+    float currentDepth = projected.z * 0.5 + 0.5;
+
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+      return 1.0;
+    }
+
+    float shadow = 0.0;
+    float bias = 0.0012;
+    for (int x = -1; x <= 1; x += 1) {
+      for (int y = -1; y <= 1; y += 1) {
+        vec2 offset = vec2(float(x), float(y)) * uShadowTexelSize;
+        float closestDepth = unpackDepth(texture2D(uShadowMap, uv + offset));
+        shadow += currentDepth - bias > closestDepth ? 0.35 : 1.0;
+      }
+    }
+
+    return shadow / 9.0;
+  }
 
   void main() {
-    gl_FragColor = vec4(vColor, 1.0);
+    gl_FragColor = vec4(vColor * shadowAmount(vShadowPosition), 1.0);
   }
 `;
 
@@ -256,15 +377,18 @@ const modelVertexShaderSource = `
 
   uniform mat4 uMatrix;
   uniform mat4 uModelMatrix;
+  uniform mat4 uLightMatrix;
   uniform vec3 uLightDirection;
 
   varying vec2 vTexcoord;
+  varying vec4 vShadowPosition;
   varying float vLight;
 
   void main() {
     vec3 worldNormal = normalize((uModelMatrix * vec4(aNormal, 0.0)).xyz);
     vLight = 0.55 + max(dot(worldNormal, normalize(uLightDirection)), 0.0) * 0.55;
     vTexcoord = aTexcoord;
+    vShadowPosition = uLightMatrix * vec4(aPosition, 1.0);
     gl_Position = uMatrix * vec4(aPosition, 1.0);
   }
 `;
@@ -273,12 +397,68 @@ const modelFragmentShaderSource = `
   precision mediump float;
 
   uniform sampler2D uTexture;
+  uniform sampler2D uShadowMap;
+  uniform vec2 uShadowTexelSize;
 
   varying vec2 vTexcoord;
+  varying vec4 vShadowPosition;
   varying float vLight;
+
+  float unpackDepth(vec4 color) {
+    const vec4 bitShift = vec4(1.0 / 16777216.0, 1.0 / 65536.0, 1.0 / 256.0, 1.0);
+    return dot(color, bitShift);
+  }
+
+  float shadowAmount(vec4 shadowPosition) {
+    vec3 projected = shadowPosition.xyz / shadowPosition.w;
+    vec2 uv = projected.xy * 0.5 + 0.5;
+    float currentDepth = projected.z * 0.5 + 0.5;
+
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+      return 1.0;
+    }
+
+    float shadow = 0.0;
+    float bias = 0.0015;
+    for (int x = -1; x <= 1; x += 1) {
+      for (int y = -1; y <= 1; y += 1) {
+        vec2 offset = vec2(float(x), float(y)) * uShadowTexelSize;
+        float closestDepth = unpackDepth(texture2D(uShadowMap, uv + offset));
+        shadow += currentDepth - bias > closestDepth ? 0.35 : 1.0;
+      }
+    }
+
+    return shadow / 9.0;
+  }
 
   void main() {
     vec4 texel = texture2D(uTexture, vTexcoord);
-    gl_FragColor = vec4(texel.rgb * vLight, texel.a);
+    gl_FragColor = vec4(texel.rgb * vLight * shadowAmount(vShadowPosition), texel.a);
+  }
+`;
+
+const depthVertexShaderSource = `
+  attribute vec3 aPosition;
+
+  uniform mat4 uMatrix;
+
+  void main() {
+    gl_Position = uMatrix * vec4(aPosition, 1.0);
+  }
+`;
+
+const depthFragmentShaderSource = `
+  precision highp float;
+
+  vec4 packDepth(float depth) {
+    const vec4 bitShift = vec4(16777216.0, 65536.0, 256.0, 1.0);
+    const vec4 bitMask = vec4(0.0, 1.0 / 256.0, 1.0 / 256.0, 1.0 / 256.0);
+    vec4 color = fract(depth * bitShift);
+    color -= color.xxyz * bitMask;
+    return color;
+  }
+
+  void main() {
+    gl_FragColor = packDepth(gl_FragCoord.z);
   }
 `;
