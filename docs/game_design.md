@@ -14,6 +14,7 @@
 
 - Use a light source that will shade the triangles differently depending on their angle
 - Use the altitude map to prepare a mesh of triangles
+- Use darker blue for the track, and a snowy white for the non-track
 
 # Framework
 
