@@ -3,7 +3,6 @@
 
 - Levels stored in assets/levels/trackXXX.png
 - Levels give altitude map (in grayscale) for a top-down view
-- Red channel shows impassable areas
 
 # View
 

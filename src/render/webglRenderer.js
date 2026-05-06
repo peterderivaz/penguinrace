@@ -73,8 +73,8 @@ function createViewProjectionMatrix(camera, aspect) {
     1,
     220,
   );
-  const eye = [camera.x, 55, camera.z + 34];
-  const target = [camera.x, 0, camera.z - 4];
+  const eye = [camera.x, 55, camera.z - camera.tilt];
+  const target = [camera.x, 0, camera.z + 4];
   return multiply(projection, lookAt(eye, target, [0, 1, 0]));
 }
 

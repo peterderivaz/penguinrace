@@ -1,6 +1,14 @@
-export async function createCourseMesh(imageUrl) {
-  const imageData = await loadImageData(imageUrl);
-  return buildMesh(imageData, 180);
+export async function createCourseMesh({ altitudeUrl, maskUrl }) {
+  const [altitudeData, maskData] = await Promise.all([
+    loadImageData(altitudeUrl),
+    loadImageData(maskUrl),
+  ]);
+
+  if (altitudeData.width !== maskData.width || altitudeData.height !== maskData.height) {
+    throw new Error("Altitude and mask images must have matching dimensions.");
+  }
+
+  return buildMesh(altitudeData, maskData, 180);
 }
 
 async function loadImageData(imageUrl) {
@@ -28,22 +36,22 @@ function loadImage(imageUrl) {
   });
 }
 
-function buildMesh(imageData, columns) {
-  const rows = Math.round(columns * (imageData.height / imageData.width));
+function buildMesh(altitudeData, maskData, columns) {
+  const rows = Math.round(columns * (altitudeData.height / altitudeData.width));
   const bounds = {
     width: 100,
-    depth: 100 * (imageData.height / imageData.width),
+    depth: 100 * (altitudeData.height / altitudeData.width),
   };
 
-  const heights = createHeightGrid(imageData, columns, rows);
+  const heights = createHeightGrid(altitudeData, columns, rows);
   const vertices = [];
   const colors = [];
   const normals = [];
 
   for (let y = 0; y < rows; y += 1) {
     for (let x = 0; x < columns; x += 1) {
-      addTriangle(vertices, colors, normals, heights, imageData, bounds, columns, rows, x, y, 0, 0, 1, 0, 1, 1);
-      addTriangle(vertices, colors, normals, heights, imageData, bounds, columns, rows, x, y, 0, 0, 1, 1, 0, 1);
+      addTriangle(vertices, colors, normals, heights, maskData, bounds, columns, rows, x, y, 0, 0, 1, 0, 1, 1);
+      addTriangle(vertices, colors, normals, heights, maskData, bounds, columns, rows, x, y, 0, 0, 1, 1, 0, 1);
     }
   }
 
@@ -109,7 +117,7 @@ function samplePixel(imageData, u, v) {
 }
 
 function luminance([red, green, blue]) {
-  return red * 0.299 + green * 0.587 + blue * 0.114;
+  return green;
 }
 
 function terrainColor([red, green, blue]) {
