@@ -77,7 +77,7 @@ function applyStateToPenguin(penguin, course, state) {
   penguin.position.x = state.x;
   penguin.position.y = course.heightAt(state.x, state.z) + state.hopHeight + 0.05;
   penguin.position.z = state.z;
-  penguin.rotationY = state.heading - Math.PI * 0.5;
+  penguin.rotationY = -state.heading - Math.PI * 0.5;
 }
 
 function updateCamera(camera, state, deltaSeconds) {
