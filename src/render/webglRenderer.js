@@ -9,6 +9,7 @@ export function createRenderer(canvas, mesh, options = {}) {
     position: gl.getAttribLocation(terrainProgram, "aPosition"),
     color: gl.getAttribLocation(terrainProgram, "aColor"),
     normal: gl.getAttribLocation(terrainProgram, "aNormal"),
+    offTrack: gl.getAttribLocation(terrainProgram, "aOffTrack"),
   };
   const terrainUniforms = {
     matrix: gl.getUniformLocation(terrainProgram, "uMatrix"),
@@ -17,11 +18,14 @@ export function createRenderer(canvas, mesh, options = {}) {
     shadowMap: gl.getUniformLocation(terrainProgram, "uShadowMap"),
     shadowTexelSize: gl.getUniformLocation(terrainProgram, "uShadowTexelSize"),
     shadowsEnabled: gl.getUniformLocation(terrainProgram, "uShadowsEnabled"),
+    offTrackHeightBonus: gl.getUniformLocation(terrainProgram, "uOffTrackHeightBonus"),
+    offTrackMinHeight: gl.getUniformLocation(terrainProgram, "uOffTrackMinHeight"),
   };
   const terrainBuffers = {
     position: createBuffer(gl, mesh.positions),
     color: createBuffer(gl, mesh.colors),
     normal: createBuffer(gl, mesh.normals),
+    offTrack: createBuffer(gl, mesh.offTrack),
   };
   const edgeMarkerBuffers = mesh.edgeMarkers?.vertexCount ? {
     position: createBuffer(gl, mesh.edgeMarkers.positions),
@@ -92,7 +96,7 @@ export function createRenderer(canvas, mesh, options = {}) {
   gl.clearColor(0.75, 0.9, 1.0, 1);
 
   return {
-    render({ camera, time = 0, shadowsEnabled = true, accurateTimingEnabled = false, waterAlpha = 0.47, trailState = null, trailSettings = null }) {
+    render({ camera, time = 0, shadowsEnabled = true, accurateTimingEnabled = false, waterAlpha = 0.47, offTrackHeightBonus = 0, offTrackMinHeight = -10, trailState = null, trailSettings = null }) {
       resizeCanvasToDisplaySize(canvas);
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -134,12 +138,15 @@ export function createRenderer(canvas, mesh, options = {}) {
       bindAttribute(gl, terrainBuffers.position, terrainAttributes.position, 3);
       bindAttribute(gl, terrainBuffers.color, terrainAttributes.color, 3);
       bindAttribute(gl, terrainBuffers.normal, terrainAttributes.normal, 3);
+      bindAttribute(gl, terrainBuffers.offTrack, terrainAttributes.offTrack, 1);
       gl.uniformMatrix4fv(terrainUniforms.matrix, false, viewProjectionMatrix);
       gl.uniformMatrix4fv(terrainUniforms.lightMatrix, false, lightMatrix);
       gl.uniform3fv(terrainUniforms.lightDirection, lightDirection);
       gl.uniform1i(terrainUniforms.shadowMap, 1);
       gl.uniform2f(terrainUniforms.shadowTexelSize, shadowTexelSize, shadowTexelSize);
       gl.uniform1i(terrainUniforms.shadowsEnabled, shadowsEnabled ? 1 : 0);
+      gl.uniform1f(terrainUniforms.offTrackHeightBonus, offTrackHeightBonus);
+      gl.uniform1f(terrainUniforms.offTrackMinHeight, offTrackMinHeight);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, shadowMap.texture);
       gl.drawArrays(gl.TRIANGLES, 0, mesh.vertexCount);
@@ -196,6 +203,7 @@ export function createRenderer(canvas, mesh, options = {}) {
         bindAttribute(gl, edgeMarkerBuffers.position, terrainAttributes.position, 3);
         bindAttribute(gl, edgeMarkerBuffers.color, terrainAttributes.color, 3);
         bindAttribute(gl, edgeMarkerBuffers.normal, terrainAttributes.normal, 3);
+        bindConstantAttribute(gl, terrainAttributes.offTrack, 0);
         gl.drawArrays(gl.TRIANGLES, 0, mesh.edgeMarkers.vertexCount);
       }
 
@@ -217,6 +225,11 @@ function bindAttribute(gl, buffer, location, size) {
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   gl.enableVertexAttribArray(location);
   gl.vertexAttribPointer(location, size, gl.FLOAT, false, 0, 0);
+}
+
+function bindConstantAttribute(gl, location, value) {
+  gl.disableVertexAttribArray(location);
+  gl.vertexAttrib1f(location, value);
 }
 
 function createTexture(gl, bitmap) {
@@ -447,19 +460,26 @@ const terrainVertexShaderSource = `
   attribute vec3 aPosition;
   attribute vec3 aColor;
   attribute vec3 aNormal;
+  attribute float aOffTrack;
 
   uniform mat4 uMatrix;
   uniform mat4 uLightMatrix;
   uniform vec3 uLightDirection;
+  uniform float uOffTrackHeightBonus;
+  uniform float uOffTrackMinHeight;
 
   varying vec3 vColor;
   varying vec4 vShadowPosition;
 
   void main() {
     float light = max(dot(normalize(aNormal), normalize(uLightDirection)), 0.0);
+    vec3 position = aPosition;
+    if (aOffTrack > 0.5) {
+      position.y = max(position.y + uOffTrackHeightBonus, uOffTrackMinHeight);
+    }
     vColor = aColor * (0.55 + light * 0.55);
-    vShadowPosition = uLightMatrix * vec4(aPosition, 1.0);
-    gl_Position = uMatrix * vec4(aPosition, 1.0);
+    vShadowPosition = uLightMatrix * vec4(position, 1.0);
+    gl_Position = uMatrix * vec4(position, 1.0);
   }
 `;
 

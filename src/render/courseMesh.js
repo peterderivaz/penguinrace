@@ -56,11 +56,12 @@ function buildMesh(altitudeData, maskData, columns) {
   const vertices = [];
   const colors = [];
   const normals = [];
+  const offTrack = [];
 
   for (let y = 0; y < rows; y += 1) {
     for (let x = 0; x < columns; x += 1) {
-      addTriangle(vertices, colors, normals, heights, maskData, bounds, columns, rows, x, y, 0, 0, 1, 0, 1, 1);
-      addTriangle(vertices, colors, normals, heights, maskData, bounds, columns, rows, x, y, 0, 0, 1, 1, 0, 1);
+      addTriangle(vertices, colors, normals, offTrack, heights, maskData, bounds, columns, rows, x, y, 0, 0, 1, 0, 1, 1);
+      addTriangle(vertices, colors, normals, offTrack, heights, maskData, bounds, columns, rows, x, y, 0, 0, 1, 1, 0, 1);
     }
   }
   const heightAtWorld = (worldX, worldZ) => heightAt(heights, bounds, worldX, worldZ);
@@ -73,6 +74,7 @@ function buildMesh(altitudeData, maskData, columns) {
     positions: new Float32Array(vertices),
     colors: new Float32Array(colors),
     normals: new Float32Array(normals),
+    offTrack: new Float32Array(offTrack),
     edgeMarkers: trackEdgeGeometry.markers,
     waterMesh: trackEdgeGeometry.waterMesh,
     waterLevel,
@@ -95,22 +97,24 @@ function createHeightGrid(imageData, columns, rows) {
   return heights;
 }
 
-function addTriangle(vertices, colors, normals, heights, imageData, bounds, columns, rows, cellX, cellY, ax, ay, bx, by, cx, cy) {
-  addVertex(vertices, colors, normals, heights, imageData, bounds, columns, rows, cellX + ax, cellY + ay);
-  addVertex(vertices, colors, normals, heights, imageData, bounds, columns, rows, cellX + bx, cellY + by);
-  addVertex(vertices, colors, normals, heights, imageData, bounds, columns, rows, cellX + cx, cellY + cy);
+function addTriangle(vertices, colors, normals, offTrack, heights, imageData, bounds, columns, rows, cellX, cellY, ax, ay, bx, by, cx, cy) {
+  addVertex(vertices, colors, normals, offTrack, heights, imageData, bounds, columns, rows, cellX + ax, cellY + ay);
+  addVertex(vertices, colors, normals, offTrack, heights, imageData, bounds, columns, rows, cellX + bx, cellY + by);
+  addVertex(vertices, colors, normals, offTrack, heights, imageData, bounds, columns, rows, cellX + cx, cellY + cy);
 }
 
-function addVertex(vertices, colors, normals, heights, imageData, bounds, columns, rows, gridX, gridY) {
+function addVertex(vertices, colors, normals, offTrack, heights, imageData, bounds, columns, rows, gridX, gridY) {
   const u = gridX / columns;
   const v = gridY / rows;
+  const sample = samplePixel(imageData, u, v);
   const x = (u - 0.5) * bounds.width;
   const z = (v - 0.5) * bounds.depth;
   const y = heights[gridY][gridX];
 
   vertices.push(x, y, z);
-  colors.push(...terrainColor(samplePixel(imageData, u, v)));
+  colors.push(...terrainColor(sample));
   normals.push(...normalAt(heights, gridX, gridY));
+  offTrack.push(isImpassable(sample) ? 1 : 0);
 }
 
 function normalAt(heights, x, y) {

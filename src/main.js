@@ -105,6 +105,8 @@ async function start() {
       shadowsEnabled: controls.shadowsEnabled,
       accurateTimingEnabled: controls.accurateTimingEnabled,
       waterAlpha: controls.waterAlpha,
+      offTrackHeightBonus: controls.offTrackHeightBonus,
+      offTrackMinHeight: controls.offTrackMinHeight,
       trailState: trailManager.getState(trailTime, controls.trailSettings),
       trailSettings: controls.trailSettings,
     });
@@ -167,6 +169,10 @@ function createControlPanel({ camera, penguin }) {
   const penguinYOffsetValue = document.querySelector("#penguin-y-offset-value");
   const waterAlpha = document.querySelector("#water-alpha");
   const waterAlphaValue = document.querySelector("#water-alpha-value");
+  const offTrackHeightBonus = document.querySelector("#off-track-height-bonus");
+  const offTrackHeightBonusValue = document.querySelector("#off-track-height-bonus-value");
+  const offTrackMinHeight = document.querySelector("#off-track-min-height");
+  const offTrackMinHeightValue = document.querySelector("#off-track-min-height-value");
   const trailCirclesEnabled = document.querySelector("#trail-circles-enabled");
   const trailRibbonEnabled = document.querySelector("#trail-ribbon-enabled");
   const trailAccumulationEnabled = document.querySelector("#trail-accumulation-enabled");
@@ -190,6 +196,8 @@ function createControlPanel({ camera, penguin }) {
   const state = {
     penguinYOffset: Number(penguinYOffset.value),
     waterAlpha: Number(waterAlpha.value),
+    offTrackHeightBonus: Number(offTrackHeightBonus.value),
+    offTrackMinHeight: Number(offTrackMinHeight.value),
     trailSettings: {
       ...DEFAULT_TRAIL_SETTINGS,
       circlesEnabled: trailCirclesEnabled.checked,
@@ -229,6 +237,12 @@ function createControlPanel({ camera, penguin }) {
   });
   bindNumericControl(waterAlpha, waterAlphaValue, state.waterAlpha, (value) => {
     state.waterAlpha = value;
+  });
+  bindNumericControl(offTrackHeightBonus, offTrackHeightBonusValue, state.offTrackHeightBonus, (value) => {
+    state.offTrackHeightBonus = value;
+  });
+  bindNumericControl(offTrackMinHeight, offTrackMinHeightValue, state.offTrackMinHeight, (value) => {
+    state.offTrackMinHeight = value;
   });
   bindNumericControl(trailIntensity, trailIntensityValue, state.trailSettings.intensity, (value) => {
     state.trailSettings.intensity = value;
@@ -277,6 +291,12 @@ function createControlPanel({ camera, penguin }) {
     get waterAlpha() {
       return state.waterAlpha;
     },
+    get offTrackHeightBonus() {
+      return state.offTrackHeightBonus;
+    },
+    get offTrackMinHeight() {
+      return state.offTrackMinHeight;
+    },
     get trailSettings() {
       return state.trailSettings;
     },
@@ -295,6 +315,8 @@ function createControlPanel({ camera, penguin }) {
       syncControlValue(penguinZOffset, penguinZOffsetValue, penguin.zOffset);
       syncControlValue(penguinYOffset, penguinYOffsetValue, state.penguinYOffset);
       syncControlValue(waterAlpha, waterAlphaValue, state.waterAlpha);
+      syncControlValue(offTrackHeightBonus, offTrackHeightBonusValue, state.offTrackHeightBonus);
+      syncControlValue(offTrackMinHeight, offTrackMinHeightValue, state.offTrackMinHeight);
       syncControlValue(trailIntensity, trailIntensityValue, state.trailSettings.intensity);
       syncControlValue(trailLifetime, trailLifetimeValue, state.trailSettings.lifetime);
       syncControlValue(trailCircleSize, trailCircleSizeValue, state.trailSettings.circleSize);
