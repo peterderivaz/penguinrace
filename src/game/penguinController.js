@@ -35,18 +35,19 @@ export function createPenguinController({ penguin, course, startLocation }) {
       updateMovement(state, keys, deltaSeconds, trackConstraint.maxSpeedFactor);
       movePenguin(state, course, deltaSeconds);
       applyStateToPenguin(penguin, course, state);
-      updateCamera(camera, state, deltaSeconds);
+      updateCamera(camera, state, course.bounds, deltaSeconds);
     },
   };
 }
 
 function updateMovement(state, keys, deltaSeconds, maxSpeedFactor) {
-  const acceleration = 17;
-  const maxSpeed = 16.8 * maxSpeedFactor;
-  const turnRate = 2.8;
+  const acceleration = 13.6;
+  const deceleration = 24.32;
+  const maxSpeed = 20.16 * maxSpeedFactor;
+  const turnRate = 3;
 
   if (keys.has("ArrowUp")) state.speed += acceleration * deltaSeconds;
-  if (keys.has("ArrowDown")) state.speed -= acceleration * deltaSeconds;
+  if (keys.has("ArrowDown")) state.speed -= deceleration * deltaSeconds;
 
   state.speed = clamp(state.speed, -maxSpeed * 0.45, maxSpeed);
 
@@ -78,7 +79,7 @@ function movePenguinStep(state, course, deltaSeconds) {
     const correction = constraint.offAmount * pushStrength * deltaSeconds;
     state.x += constraint.normalX * correction;
     state.z += constraint.normalZ * correction;
-    state.speed = clamp(state.speed, -3, 16.8 * constraint.maxSpeedFactor);
+    state.speed = clamp(state.speed, -3, 20.16 * constraint.maxSpeedFactor);
 
     const movingOutward = deltaX * constraint.normalX + deltaZ * constraint.normalZ < 0;
     if (movingOutward) state.speed *= 1 - constraint.offAmount * 0.35;
@@ -117,10 +118,16 @@ function applyStateToPenguin(penguin, course, state) {
   penguin.rotationY = -state.heading - Math.PI * 0.5;
 }
 
-function updateCamera(camera, state, deltaSeconds) {
-  const followRate = 1 - Math.exp(-8 * deltaSeconds);
-  camera.x += (state.x - camera.x) * followRate;
-  camera.z += (state.z - camera.z) * followRate;
+function updateCamera(camera, state, bounds, deltaSeconds) {
+  const speedRatio = clamp(Math.abs(state.speed) / 20.16, 0, 1);
+  const leadDistance = 2.5 + speedRatio * 5.5;
+  const targetX = state.x - Math.cos(state.heading) * leadDistance;
+  const targetZ = state.z - Math.sin(state.heading) * leadDistance;
+  const halfView = camera.viewWidth * 0.5;
+  const followRate = 1 - Math.exp(-5 * deltaSeconds);
+
+  camera.x += (clamp(targetX, -bounds.width * 0.5 + halfView, bounds.width * 0.5 - halfView) - camera.x) * followRate;
+  camera.z += (clamp(targetZ, -bounds.depth * 0.5 + halfView, bounds.depth * 0.5 - halfView) - camera.z) * followRate;
 }
 
 function isMovementKey(key) {
