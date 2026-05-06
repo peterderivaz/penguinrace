@@ -301,14 +301,13 @@ function createTrackEdgeMarkers(trackDistanceField, bounds, heightAtWorld) {
   const normals = [];
   const contourColumns = 420;
   const contourRows = Math.round(contourColumns * (bounds.depth / bounds.width));
-  const minSpacing = 1.2;
   const markerLength = 0.84;
   const markerWidth = 0.1;
   const markerHeight = 0.14;
   const markerLift = 0.36;
   const markerInset = 0.24;
-  const accepted = new Map();
   const distanceCache = new Map();
+  const segments = [];
 
   for (let y = 0; y < contourRows; y += 1) {
     for (let x = 0; x < contourColumns; x += 1) {
@@ -318,44 +317,18 @@ function createTrackEdgeMarkers(trackDistanceField, bounds, heightAtWorld) {
         contourSample(trackDistanceField, bounds, contourColumns, contourRows, x + 1, y + 1, distanceCache),
         contourSample(trackDistanceField, bounds, contourColumns, contourRows, x, y + 1, distanceCache),
       ];
-      const segment = contourSegment(corners);
-      if (!segment) continue;
-
-      const edgeCenter = {
-        x: (segment[0].x + segment[1].x) * 0.5,
-        z: (segment[0].z + segment[1].z) * 0.5,
-      };
-      const edge = edgeFrameAt(trackDistanceField, bounds, edgeCenter, segment);
-      const center = {
-        x: edgeCenter.x + edge.normal.x * markerInset,
-        z: edgeCenter.z + edge.normal.z * markerInset,
-      };
-      if (hasNearbyMarker(accepted, center, minSpacing)) continue;
-
-      const tangentLength = Math.hypot(edge.tangent.x, edge.tangent.z);
-      if (tangentLength < 0.001) continue;
-
-      addAcceptedMarker(accepted, center, minSpacing);
-      addCuboid(
-        positions,
-        colors,
-        normals,
-        {
-          x: center.x,
-          y: heightAtWorld(center.x, center.z) + markerLift,
-          z: center.z,
-        },
-        {
-          x: edge.tangent.x / tangentLength,
-          z: edge.tangent.z / tangentLength,
-        },
-        {
-          length: markerLength,
-          width: markerWidth,
-          height: markerHeight,
-        },
-      );
+      segments.push(...contourSegments(corners));
     }
+  }
+
+  for (const polyline of stitchContourSegments(segments)) {
+    addMarkersAlongPolyline(positions, colors, normals, trackDistanceField, bounds, heightAtWorld, polyline, {
+      markerLength,
+      markerWidth,
+      markerHeight,
+      markerLift,
+      markerInset,
+    });
   }
 
   return {
@@ -366,7 +339,177 @@ function createTrackEdgeMarkers(trackDistanceField, bounds, heightAtWorld) {
   };
 }
 
-function edgeFrameAt(trackDistanceField, bounds, center, segment) {
+function stitchContourSegments(segments) {
+  const links = new Map();
+
+  for (const [a, b] of segments) {
+    addContourLink(links, a, b);
+    addContourLink(links, b, a);
+  }
+
+  const visitedEdges = new Set();
+  const polylines = [];
+
+  for (const [key, neighbors] of links) {
+    for (const neighbor of neighbors) {
+      const edgeKey = contourEdgeKey(key, neighbor.key);
+      if (visitedEdges.has(edgeKey)) continue;
+
+      visitedEdges.add(edgeKey);
+      const line = [contourPointFromKey(key), neighbor.point];
+      extendContourLine(line, links, visitedEdges, false);
+      extendContourLine(line, links, visitedEdges, true);
+      if (line.length > 1) polylines.push(line);
+    }
+  }
+
+  return polylines;
+}
+
+function addContourLink(links, from, to) {
+  const key = contourPointKey(from);
+  const bucket = links.get(key) ?? [];
+  bucket.push({
+    key: contourPointKey(to),
+    point: to,
+  });
+  links.set(key, bucket);
+}
+
+function extendContourLine(line, links, visitedEdges, prepend) {
+  while (true) {
+    const point = prepend ? line[0] : line[line.length - 1];
+    const pointKey = contourPointKey(point);
+    const next = (links.get(pointKey) ?? []).find((candidate) => !visitedEdges.has(contourEdgeKey(pointKey, candidate.key)));
+    if (!next) return;
+
+    visitedEdges.add(contourEdgeKey(pointKey, next.key));
+    if (prepend) {
+      line.unshift(next.point);
+    } else {
+      line.push(next.point);
+    }
+  }
+}
+
+function contourPointKey(point) {
+  return `${Math.round(point.x * 1000)},${Math.round(point.z * 1000)}`;
+}
+
+function contourPointFromKey(key) {
+  const [x, z] = key.split(",").map(Number);
+  return {
+    x: x / 1000,
+    z: z / 1000,
+  };
+}
+
+function contourEdgeKey(a, b) {
+  return a < b ? `${a}|${b}` : `${b}|${a}`;
+}
+
+function addMarkersAlongPolyline(positions, colors, normals, trackDistanceField, bounds, heightAtWorld, polyline, options) {
+  const lengths = createPolylineLengths(polyline);
+  const totalLength = lengths[lengths.length - 1] ?? 0;
+  if (totalLength < options.markerLength) return;
+  const markerCount = Math.max(1, Math.round(totalLength / options.markerLength));
+  const markerLength = totalLength / markerCount;
+
+  for (let marker = 0; marker < markerCount; marker += 1) {
+    const distance = marker * markerLength;
+    const start = samplePolylineAtDistance(polyline, lengths, distance);
+    const end = samplePolylineAtDistance(polyline, lengths, distance + markerLength);
+    addEdgeMarkerCuboidBetweenEndpoints(positions, colors, normals, trackDistanceField, bounds, heightAtWorld, start, end, {
+      ...options,
+      markerLength,
+    });
+  }
+}
+
+function createPolylineLengths(polyline) {
+  const lengths = [0];
+  for (let index = 1; index < polyline.length; index += 1) {
+    const previous = polyline[index - 1];
+    const current = polyline[index];
+    lengths.push(lengths[index - 1] + Math.hypot(current.x - previous.x, current.z - previous.z));
+  }
+  return lengths;
+}
+
+function samplePolylineAtDistance(polyline, lengths, distance) {
+  if (isClosedPolyline(polyline) && distance >= lengths[lengths.length - 1]) return polyline[0];
+
+  for (let index = 1; index < lengths.length; index += 1) {
+    if (distance > lengths[index]) continue;
+
+    const start = polyline[index - 1];
+    const end = polyline[index];
+    const segmentLength = lengths[index] - lengths[index - 1];
+    const t = segmentLength > 0 ? (distance - lengths[index - 1]) / segmentLength : 0;
+    return {
+      x: mix(start.x, end.x, t),
+      z: mix(start.z, end.z, t),
+    };
+  }
+
+  return polyline[polyline.length - 1];
+}
+
+function isClosedPolyline(polyline) {
+  const first = polyline[0];
+  const last = polyline[polyline.length - 1];
+  return Math.hypot(first.x - last.x, first.z - last.z) < 0.001;
+}
+
+function addEdgeMarkerCuboidBetweenEndpoints(positions, colors, normals, trackDistanceField, bounds, heightAtWorld, edgeStart, edgeEnd, options) {
+  const fallbackTangent = {
+    x: edgeEnd.x - edgeStart.x,
+    z: edgeEnd.z - edgeStart.z,
+  };
+  const start = insetEdgePoint(trackDistanceField, bounds, edgeStart, fallbackTangent, options.markerInset);
+  const end = insetEdgePoint(trackDistanceField, bounds, edgeEnd, fallbackTangent, options.markerInset);
+  const tangent = {
+    x: end.x - start.x,
+    z: end.z - start.z,
+  };
+  const tangentLength = Math.hypot(tangent.x, tangent.z);
+  if (tangentLength < 0.001) return;
+
+  const center = {
+    x: (start.x + end.x) * 0.5,
+    z: (start.z + end.z) * 0.5,
+  };
+
+  addCuboid(
+    positions,
+    colors,
+    normals,
+    {
+      x: center.x,
+      y: heightAtWorld(center.x, center.z) + options.markerLift,
+      z: center.z,
+    },
+    {
+      x: tangent.x / tangentLength,
+      z: tangent.z / tangentLength,
+    },
+    {
+      length: tangentLength,
+      width: options.markerWidth,
+      height: options.markerHeight,
+    },
+  );
+}
+
+function insetEdgePoint(trackDistanceField, bounds, point, fallbackTangent, inset) {
+  const edge = edgeFrameAt(trackDistanceField, bounds, point, fallbackTangent);
+  return {
+    x: point.x + edge.normal.x * inset,
+    z: point.z + edge.normal.z * inset,
+  };
+}
+
+function edgeFrameAt(trackDistanceField, bounds, center, fallbackTangent) {
   const u = center.x / bounds.width + 0.5;
   const v = center.z / bounds.depth + 0.5;
   const pixelX = u * (trackDistanceField.width - 1);
@@ -394,36 +537,7 @@ function edgeFrameAt(trackDistanceField, bounds, center, segment) {
 
   return {
     normal: { x: 0, z: 0 },
-    tangent: {
-      x: segment[1].x - segment[0].x,
-      z: segment[1].z - segment[0].z,
-    },
-  };
-}
-
-function hasNearbyMarker(accepted, center, spacing) {
-  const cell = markerCell(center, spacing);
-  for (let z = cell.z - 1; z <= cell.z + 1; z += 1) {
-    for (let x = cell.x - 1; x <= cell.x + 1; x += 1) {
-      const bucket = accepted.get(`${x},${z}`) ?? [];
-      if (bucket.some((point) => Math.hypot(point.x - center.x, point.z - center.z) < spacing)) return true;
-    }
-  }
-  return false;
-}
-
-function addAcceptedMarker(accepted, center, spacing) {
-  const cell = markerCell(center, spacing);
-  const key = `${cell.x},${cell.z}`;
-  const bucket = accepted.get(key) ?? [];
-  bucket.push(center);
-  accepted.set(key, bucket);
-}
-
-function markerCell(point, spacing) {
-  return {
-    x: Math.floor(point.x / spacing),
-    z: Math.floor(point.z / spacing),
+    tangent: fallbackTangent,
   };
 }
 
@@ -444,14 +558,27 @@ function contourSample(trackDistanceField, bounds, columns, rows, x, y, distance
   };
 }
 
-function contourSegment(corners) {
+function contourSegments(corners) {
   const crossings = [];
   addCrossing(crossings, corners[0], corners[1]);
   addCrossing(crossings, corners[1], corners[2]);
   addCrossing(crossings, corners[2], corners[3]);
   addCrossing(crossings, corners[3], corners[0]);
-  if (crossings.length < 2) return null;
-  return [crossings[0], crossings[1]];
+  if (crossings.length < 2) return [];
+  if (crossings.length === 2) return [[crossings[0], crossings[1]]];
+
+  const centerValue = (corners[0].value + corners[1].value + corners[2].value + corners[3].value) * 0.25;
+  if (centerValue >= 0) {
+    return [
+      [crossings[0], crossings[3]],
+      [crossings[1], crossings[2]],
+    ];
+  }
+
+  return [
+    [crossings[0], crossings[1]],
+    [crossings[2], crossings[3]],
+  ];
 }
 
 function addCrossing(crossings, a, b) {

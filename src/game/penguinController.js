@@ -42,7 +42,7 @@ export function createPenguinController({ penguin, course, startLocation }) {
 
 function updateMovement(state, keys, deltaSeconds, maxSpeedFactor) {
   const acceleration = 17;
-  const maxSpeed = 14 * maxSpeedFactor;
+  const maxSpeed = 16.8 * maxSpeedFactor;
   const turnRate = 2.8;
 
   if (keys.has("ArrowUp")) state.speed += acceleration * deltaSeconds;
@@ -78,7 +78,7 @@ function movePenguinStep(state, course, deltaSeconds) {
     const correction = constraint.offAmount * pushStrength * deltaSeconds;
     state.x += constraint.normalX * correction;
     state.z += constraint.normalZ * correction;
-    state.speed = clamp(state.speed, -3, 14 * constraint.maxSpeedFactor);
+    state.speed = clamp(state.speed, -3, 16.8 * constraint.maxSpeedFactor);
 
     const movingOutward = deltaX * constraint.normalX + deltaZ * constraint.normalZ < 0;
     if (movingOutward) state.speed *= 1 - constraint.offAmount * 0.35;
