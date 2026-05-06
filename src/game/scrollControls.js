@@ -10,8 +10,8 @@ export function createScrollControls(bounds, options = {}) {
   const keys = new Set();
   const scrollSpeed = bounds.width * 0.006;
   const tiltSpeed = bounds.width * 0.0025;
-  const xLimit = Math.max(0, (bounds.width - camera.viewWidth) * 0.5);
-  const zLimit = Math.max(0, (bounds.depth - camera.viewWidth) * 0.5);
+  const xLimit = bounds.width * 0.5;
+  const zLimit = bounds.depth * 0.5;
 
   window.addEventListener("keydown", (event) => {
     if (isCameraKey(event.key)) {
